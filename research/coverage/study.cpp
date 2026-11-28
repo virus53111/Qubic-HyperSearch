@@ -50,7 +50,7 @@ static Record evaluate(M& m,const w::Case& c,unsigned id){
  auto f=profile(m,c,c.bestLinks,c.expected);
  return {id,ctl->best,c.expected,p,f,seconds};
 }
-static bool better(w::Score a,w::Score b){
+static bool rankBetter(w::Score a,w::Score b){
  if((a.error==w::Invalid)!=(b.error==w::Invalid))return a.error!=w::Invalid;
  return w::better(a,b);
 }
@@ -74,7 +74,7 @@ int main(int argc,char** argv){
       <<" final="<<r.final.error<<"/"<<r.final.shift<<" final_unknown="<<r.f.unknown
       <<" final_wrong="<<r.f.wrong<<" final_correct="<<r.f.correct<<" prefix_s="<<r.seconds<<std::endl;
    }
-   auto best=std::min_element(rows.begin(),rows.end(),[](auto a,auto b){return better(a.final,b.final);})->final;
+   auto best=std::min_element(rows.begin(),rows.end(),[](auto a,auto b){return rankBetter(a.final,b.final);})->final;
    for(unsigned mode=0;mode<3;++mode){
     auto ordered=rows;
     std::sort(ordered.begin(),ordered.end(),[&](const Record& a,const Record& b){
@@ -91,7 +91,7 @@ int main(int argc,char** argv){
      if(a.prefix.error!=b.prefix.error)return a.prefix.error<b.prefix.error;
      return a.id<b.id;
     });
-    auto chosen=better(ordered[0].final,ordered[1].final)?ordered[0].final:ordered[1].final;
+    auto chosen=rankBetter(ordered[0].final,ordered[1].final)?ordered[0].final:ordered[1].final;
     bool retains=w::equal(chosen,best);bestRetained[mode]+=retains;
     for(unsigned i=0;i<2;++i)retainedFloor[mode]+=ordered[i].final.shift>0||ordered[i].final.error<=4350;
     if(chosen.shift==best.shift)regret[mode]+=chosen.error-best.error;
