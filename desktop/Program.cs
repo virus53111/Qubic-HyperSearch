@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace HyperSearch;
 static class Program {
  [STAThread] static void Main(string[] args) {
-  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()&&BatchEvidence.SelfTest()&&PoolProbe.SelfTest()?0:1; return; }
+  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()&&BatchEvidence.SelfTest()&&PoolProbe.SelfTest()&&RootCapture.SelfTest()&&OwnMiner.SelfTest()?0:1; return; }
   ApplicationConfiguration.Initialize();
   using var mutex = new Mutex(true,"Local\\QubicHyperSearch",out bool first);
   if(!first){MessageBox.Show("HyperSearch уже открыт.");return;}
@@ -36,7 +36,7 @@ sealed class Dashboard:Form {
  readonly Label activeEngine=new(),computeGain=new(),paidGain=new();
  EfficiencyView.CudaResult? lastCuda;
  readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new(),benchmark=new(),cudaTest=new(),poolProbe=new();
- bool researchActive,batchResearch; Task<string>? researchOut,researchErr;
+ CancellationTokenSource? ownCancel; bool researchActive,batchResearch; Task<string>? researchOut,researchErr;
  long testDeadline;
  readonly System.Windows.Forms.Timer timer=new(){Interval=2000};
  Process? miner; IntPtr job=IntPtr.Zero;
@@ -67,11 +67,11 @@ sealed class Dashboard:Form {
   ButtonStyle(stop,"■  СТОП",false);stop.Click+=(_,_)=>Stop("Остановлен");
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{start,stop,update})buttons.Controls.Add(x);
-  buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));ButtonStyle(poolProbe,"Проверить PoolPay",false);poolProbe.AccessibleName="Проверить PoolPay без майнинга";poolProbe.Click+=async(_,_)=>await CheckPoolPay();buttons.Controls.Add(poolProbe);actions.Controls.Add(buttons);
+  buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));ButtonStyle(poolProbe,"ПУСК HyperSearch",true);poolProbe.AccessibleName="Запустить собственный майнер PoolPay";poolProbe.Click+=async(_,_)=>await LaunchOwn();buttons.Controls.Add(poolProbe);actions.Controls.Add(buttons);
   var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>{var choice=MessageBox.Show(this,"Да — новый тест 128 траекторий. Нет — прежний тест CPU/CUDA. Отмена — ничего не запускать.","Выбор CUDA теста",MessageBoxButtons.YesNoCancel);if(choice==DialogResult.Yes)await LaunchCudaTest(true);else if(choice==DialogResult.No)await LaunchCudaTest();};reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();lastCuda=EfficiencyView.LoadLatest(Path.Combine(Root,"benchmarks"));ShowEfficiencyCards();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
-  FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
+  FormClosing+=(_,e)=>{if(busy){ownCancel?.Cancel();e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
   foreach(var n in new[]{tariff,extra,gross})n.ValueChanged+=(_,_)=>Profit();
   Append("ПУСК JetSki запускает обычный майнер. Собственный CUDA работает только в тесте; ускорение добычи не измерено. Для GPU требуется проверенный лимит мощности не выше 110 Вт; остановка при 75°C, запуск только после охлаждения до 60°C.");
  }
@@ -85,7 +85,7 @@ sealed class Dashboard:Form {
   value.Text="—";value.Font=new Font("Segoe UI",14,FontStyle.Bold);value.Dock=DockStyle.Fill;value.Margin=new Padding(0);value.TextAlign=ContentAlignment.MiddleLeft;value.AutoEllipsis=true;
   layout.Controls.Add(label,0,0);layout.Controls.Add(value,0,1);p.Controls.Add(layout);return p;}
  void ShowEfficiencyCards(){
-  activeEngine.Text=researchActive?"CUDA • только тест":miner!=null?(jetActive?"JetSki • обычный":"QLI • обычный"):"Остановлен";
+  activeEngine.Text=ownCancel!=null?"HyperSearch • PoolPay":researchActive?"CUDA • только тест":miner!=null?(jetActive?"JetSki • обычный":"QLI • обычный"):"Остановлен";
   computeGain.Text=researchActive?"Измеряется…":lastCuda is { } r?"×"+r.Multiplier.ToString("0.00")+" • 9/9":"Нет замера";
   paidGain.Text="Не измерено";
   activeEngine.ForeColor=researchActive?Accent:Ink;computeGain.ForeColor=lastCuda!=null&&!researchActive?Accent:Ink;paidGain.ForeColor=Muted;
@@ -134,7 +134,7 @@ sealed class Dashboard:Form {
  static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[A-Z]{60}\z");
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
- void RefreshControls(){ShowEfficiencyCards();bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;cudaTest.Enabled=!active&&!busy;poolProbe.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ void RefreshControls(){ShowEfficiencyCards();bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active||ownCancel!=null;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;cudaTest.Enabled=!active&&!busy;poolProbe.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
  async Task LaunchCudaTest(bool batch=false){
   if(busy||miner!=null)return;
   if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Выберите только NVIDIA CUDA.");return;}
@@ -264,6 +264,48 @@ sealed class Dashboard:Form {
   finally{busy=false;RefreshControls();if(folder!=null){try{Directory.Delete(folder,true);}catch{}}}
   if(proceed){await InstallEngine(true);Append("Если QLI установлен, выберите NVIDIA CUDA и нажмите ПУСК.");}
  }
+ async Task LaunchOwn(){
+  if(busy||miner!=null||ownCancel!=null)return;
+  string address=wallet.Text.Trim();
+  if(!ValidAddress(address)||address.All(c=>c=='A')||!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Укажите публичный адрес и выберите только NVIDIA CUDA.");return;}
+  if(MessageBox.Show(this,"Запустить собственное ядро HyperSearch на реальных заданиях PoolPay? До 15 минут, расход электричества, стоп 70°C, лимит до 110 Вт. Только проверенные решения могут быть отправлены; прибыль не гарантируется.","HyperSearch • реальная добыча (эксперимент)",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  busy=true;using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(15));ownCancel=cancel;RefreshControls();
+  string dir=Path.Combine(Root,"own-"+Guid.NewGuid().ToString("N"));
+  try{
+   foreach(var exe in new[]{"HyperSearchRootJob.exe","HyperSearchSearch.exe"})if(!File.Exists(Path.Combine(AppContext.BaseDirectory,exe)))throw new InvalidDataException("Компонент отсутствует.");
+   var m=await GpuSafety.Read();
+   if(m.Temp>60)throw new InvalidDataException("Охладите GPU до 60°C.");
+   if(!GpuSafety.SafeLimit(m.Limit)){
+    if(MessageBox.Show(this,"Установить безопасный лимит GPU до 110 Вт?","Лимит GPU",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+    await GpuSafety.ApplyLimit(m);m=await GpuSafety.Read();
+   }
+   if(m.Temp>60||!GpuSafety.SafeLimit(m.Limit))throw new InvalidDataException("Безопасный запуск невозможен.");
+   cancel.Token.ThrowIfCancellationRequested();Directory.CreateDirectory(dir);job=CreateKillJob();stats.Reset(DateTime.UtcNow);started=DateTime.UtcNow;shares.Text="Принято: 0";rate.Text="Поиск";
+   async Task<string> Native(string exe,string[] args,CancellationToken parent){
+    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(parent);deadline.CancelAfter(TimeSpan.FromSeconds(120));var ct=deadline.Token;
+    var check=await GpuSafety.Read();if(check.Temp>=70||!GpuSafety.SafeLimit(check.Limit))throw new InvalidDataException("Защита GPU");
+    var psi=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,exe)){WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+    foreach(var a in args)psi.ArgumentList.Add(a);ct.ThrowIfCancellationRequested();
+    using var child=Process.Start(psi)??throw new InvalidOperationException("Native launch");
+    try{
+     if(!AssignProcessToJobObject(job,child.Handle))throw new InvalidOperationException("Job protection");
+     var stdout=child.StandardOutput.ReadToEndAsync();var stderr=child.StandardError.ReadToEndAsync();
+     while(!child.HasExited){
+      ct.ThrowIfCancellationRequested();var g=await GpuSafety.Read();stats.Power(g.Draw,g.Temp,DateTime.UtcNow);ShowSessionStats();
+      if(g.Temp>=70||!GpuSafety.SafeLimit(g.Limit))throw new InvalidDataException("Защита GPU");
+      uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");await Task.Delay(1000,ct);
+     }
+     ct.ThrowIfCancellationRequested();await stderr;if(child.ExitCode!=0)throw new InvalidDataException("Native validation failed");
+     return await stdout;
+    }finally{try{if(!child.HasExited)child.Kill(true);child.WaitForExit(3000);}catch{}}
+   }
+   var result=await OwnMiner.Run(address,dir,Native,s=>{state.Text=s;Append(s);},cancel.Token);
+   shares.Text="Принято: "+result.Accepted;rate.Text="—";state.Text=result.Reason;
+   string report=$"HyperSearch {Ver} PoolPay own engine\npaths={result.Paths}; submitted={result.Submitted}; accepted={result.Accepted}; rejected={result.Rejected}; paid=UNVERIFIED\n{result.Reason}\n{stats.Summary()}";
+   Append(report);var folder=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(folder);lastDiagnosticFile=Path.Combine(folder,"own-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".log");File.WriteAllText(lastDiagnosticFile,report);Clipboard.SetText(report);
+  }catch(Exception e){state.Text="HyperSearch • стоп";Append("Сеанс остановлен: "+e.GetType().Name);}
+  finally{cancel.Cancel();if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}try{Directory.Delete(dir,true);}catch{}ownCancel=null;busy=false;RefreshControls();}
+ }
  async Task CheckPoolPay(){
   if(busy||miner!=null){MessageBox.Show(this,"Сначала остановите майнер.");return;}
   if(!ValidAddress(wallet.Text.Trim())){MessageBox.Show(this,"Укажите публичный адрес Qubic.");return;}
@@ -344,7 +386,7 @@ sealed class Dashboard:Form {
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
- void Stop(string reason){testDeadline=0;++generation;var p=miner;var wasResearch=researchActive;var ro=researchOut;var re=researchErr;miner=null;jetActive=false;researchActive=false;batchResearch=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
+ void Stop(string reason){ownCancel?.Cancel();testDeadline=0;++generation;var p=miner;var wasResearch=researchActive;var ro=researchOut;var re=researchErr;miner=null;jetActive=false;researchActive=false;batchResearch=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
   if(p!=null){try{if(!p.HasExited)p.Kill(true);}catch{}}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{p.WaitForExit(3000);}catch{}p.Dispose();}
   if(wasResearch&&lastDiagnosticFile!=null&&!reason.StartsWith("CUDA • тест",StringComparison.Ordinal)){try{File.AppendAllText(lastDiagnosticFile,reason+Environment.NewLine+(ro?.IsCompletedSuccessfully==true?ro.Result:"Incomplete stdout")+Environment.NewLine+(re?.IsCompletedSuccessfully==true?re.Result:"Incomplete stderr")+Environment.NewLine+stats.Summary());}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}}
   state.Text=reason;rate.Text="—";stats.BreakPower();RefreshControls();Profit();Save();}

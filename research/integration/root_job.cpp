@@ -104,29 +104,31 @@ int main(int argc,char** argv){
    }
    p::save(argv[4],p::Results,out);std::cout<<"ROOT CPU CONTROL "<<out.size()<<std::endl;return 0;
   }
-  require(mode=="verify","mode");auto out=p::load<p::Result>(argv[4],p::Results);
+  require(mode=="verify"||mode=="admit","mode");auto out=p::load<p::Result>(argv[4],p::Results);
   require(out.size()==a.size(),"result count");
   std::vector<unsigned> selected;
   unsigned best=0,hits=0;
   for(unsigned i=0;i<out.size();++i){
    require(a[i].nonce==out[i].nonce,"nonce mismatch");
    if(out[i].best.error!=p::Invalid&&(out[best].best.error==p::Invalid||walk_fixture::better(out[i].best,out[best].best)))best=i;
-   if(potential(c,out[i])){++hits;selected.push_back(i);}
+   if(potential(c,out[i])&&(mode!="admit"||out[i].best.shift==0)){++hits;selected.push_back(i);}
   }
   // For large batches verify every potential hit plus best negative control.
   // Never emit any verified claim for an unverified shortlist or excessive load.
-  if(std::find(selected.begin(),selected.end(),best)==selected.end())selected.push_back(best);
-  if(out.size()<=4){selected.clear();for(unsigned i=0;i<out.size();++i)selected.push_back(i);}
+  if(mode=="verify"&&std::find(selected.begin(),selected.end(),best)==selected.end())selected.push_back(best);
+  if(mode=="verify"&&out.size()<=4){selected.clear();for(unsigned i=0;i<out.size();++i)selected.push_back(i);}
   require(selected.size()<=4,"too many candidates for bounded verification");
-  unsigned verifiedHits=0;
+  unsigned verifiedHits=0;std::vector<std::pair<Bytes32,unsigned>> admitted;
   for(auto i:selected){
    auto& r=a[i];auto& o=out[i];request(*m,c,r.nonce);
    auto s=m->computeScoreFromCurrent(r.input.L,r.input.K,2);
    require(walk_fixture::equal(o.best,{s.error,s.shift})&&walk_fixture::equal(o.parent,{m->parentRating.error,m->parentRating.shift})&&
      !std::memcmp(o.bestLinks,m->bestNeighborIndices,sizeof(o.bestLinks))&&!std::memcmp(o.finalLinks,m->neighborIndices,sizeof(o.finalLinks)),"Qiner result mismatch");
-   verifiedHits+=candidate(c.j,s,m->parentRating,c.j.epoch,c.tick);
+   bool valid=candidate(c.j,s,m->parentRating,c.j.epoch,c.tick);verifiedHits+=valid;
+   if(mode=="admit"&&valid&&s.shift==0)admitted.emplace_back(r.nonce,s.error);
   }
   require(verifiedHits==hits,"candidate count mismatch");
+  if(mode=="admit"){const char* hex="0123456789abcdef";for(auto& x:admitted){std::cout<<"ADMITTED ";for(auto b:x.first)std::cout<<hex[b>>4]<<hex[b&15];std::cout<<" "<<x.second<<"\n";}std::cout<<"ADMISSION COMPLETE "<<admitted.size()<<" tested="<<out.size()<<" submitted=0\n";return 0;}
   std::cout<<"ROOT VERIFIED "<<selected.size()<<"/"<<out.size()<<" best="<<out[best].best.error<<"/"<<out[best].best.shift
     <<" snapshot_floor_hits="<<verifiedHits<<" submitted=0 accepted=0 paid=0"<<std::endl;return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
