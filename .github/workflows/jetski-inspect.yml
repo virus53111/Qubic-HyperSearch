@@ -26,3 +26,25 @@ jobs:
                   for pat in [b'-wallet',b'-workername',b'-pplns',b'-start',b'--help',b'qubjetski-Client',b'config.json']:
                       print(pat.decode(), pat.lower() in b.lower(),pat.decode().encode('utf-16-le').lower() in b.lower())
           PY
+  help:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect console help without wallet or mining
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'jetski.zip'
+          Invoke-WebRequest 'https://github.com/jtskxx/JETSKI-QUBIC-POOL/releases/download/latest/qubjetski-Windows-v4.5.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1dfcda59c9f7fdf13b9b0111e332e7c21df7ff402994f98e7484a438818cbae5') { throw 'Hash mismatch' }
+          $dir = Join-Path $env:RUNNER_TEMP 'jetski'
+          Expand-Archive $zip $dir
+          $exe = Get-ChildItem $dir -Filter 'trainer-manager.exe' -Recurse | Select-Object -First 1
+          if (!$exe) { throw 'Console binary missing' }
+          $out = Join-Path $env:RUNNER_TEMP 'help.stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'help.stderr.txt'
+          $p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList '-help' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          if (!$p.WaitForExit(10000)) { taskkill /PID $p.Id /T /F; throw 'Help did not exit' }
+          Write-Host "Help exit: $($p.ExitCode)"
+          Get-Content $out
+          Get-Content $err
