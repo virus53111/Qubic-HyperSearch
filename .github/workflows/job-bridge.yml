@@ -1,0 +1,40 @@
+name: Live job bridge differential (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/integration/**
+      - .github/workflows/job-bridge.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone https://github.com/qubic/Qiner.git /tmp/qiner
+          git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
+      - uses: actions/download-artifact@v4
+        with:
+          name: amplitude-results
+          run-id: 46170263852
+          github-token: ${{ github.token }}
+          path: capture
+      - name: Compile bridge
+        run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src research/integration/bridge_test.cpp -o /tmp/bridge
+      - name: Test root and inherited parent on saved targets
+        run: |
+          set -o pipefail
+          seed=$(find capture -type f -name spectrum.bin)
+          test -f "$seed"
+          /tmp/bridge "$(dirname "$seed")" | tee bridge-results.txt
+          cat bridge-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bridge-results
+          path: bridge-results.txt
