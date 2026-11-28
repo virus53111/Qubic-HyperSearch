@@ -32,10 +32,10 @@ sealed class Dashboard:Form {
  readonly CheckBox gpu=new(),cpu=new();
  readonly NumericUpDown threads=new(),tariff=new(),extra=new(),gross=new();
  readonly Label state=new(),rate=new(),shares=new(),telemetry=new(),net=new(),balance=new(),uptime=new();
- readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new();
+ readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new();
  readonly System.Windows.Forms.Timer timer=new(){Interval=5000};
  Process? miner; IntPtr job=IntPtr.Zero;
- bool busy,polling,closing; DateTime started, lastRate, lastBalance;
+ bool busy,polling,closing,jetActive; DateTime started, lastRate, lastBalance;
  decimal? gpuWatts; string? lastGpu; int generation, missedTelemetry;
  string? sessionFile, diagnosticFile, lastDiagnosticFile; DateTime lastSample, lastPositiveRate; bool warnedZero;
  static Dashboard(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("QubicHyperSearch/"+Ver);}
@@ -61,7 +61,7 @@ sealed class Dashboard:Form {
   ButtonStyle(stop,"■  СТОП",false);stop.Click+=(_,_)=>Stop("Остановлен");
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{install,start,stop,update})buttons.Controls.Add(x);
-  buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));buttons.Controls.Add(Link("VC++ runtime",()=>Open("https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist")));actions.Controls.Add(buttons);
+  buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));ButtonStyle(jet,"Резервный пул JetSki",false);jet.Click+=async(_,_)=>await LaunchJetSki();buttons.Controls.Add(jet);actions.Controls.Add(buttons);
   var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));ButtonStyle(repair,"Исправить запуск",false);repair.Click+=async(_,_)=>await RepairEngine();reportRow.Controls.Add(repair);reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
@@ -105,7 +105,28 @@ sealed class Dashboard:Form {
  static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[A-Z]{60}\z");
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
- void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ async Task LaunchJetSki(){
+  if(busy||miner!=null)return;
+  string address=wallet.Text.Trim();
+  if(!ValidAddress(address)||address.All(c=>c=='A')){MessageBox.Show(this,"Сначала укажите публичный адрес Qubic.");return;}
+  if(MessageBox.Show(this,"Откроется официальный Windows-клиент JetSki v4.5 (другой пул, около 71 МБ при первой загрузке). Адрес кошелька будет скопирован. В новом окне вставьте его, укажите уникальное имя ПК, выберите GPU и запустите майнинг. Если доступен PPLNS, выберите его вместо SOLO. HyperSearch не считывает статистику JetSki; смотрите её в окне JetSki. Программа не начинает добычу сама. Продолжить?","Резервный пул",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+  busy=true;RefreshControls();state.Text="Подготовка JetSki";
+  try{
+   using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+   var progress=new Progress<int>(p=>{if(busy)state.Text="JetSki • загрузка "+p+"%";});
+   string exe=await JetSkiFallback.Prepare(Http,Path.Combine(Root,"jetski-v4.5"),progress,deadline.Token);
+   Save();Clipboard.SetText(address);
+   job=CreateKillJob();
+   var p=new Process{StartInfo=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false}};
+   try{if(!p.Start())throw new Exception("JetSki не запущен.");miner=p;}catch{p.Dispose();throw;}
+   if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить дочерние процессы JetSki.");
+   jetActive=true;started=DateTime.UtcNow;missedTelemetry=0;
+   rate.Text="В окне JetSki";shares.Text="В окне JetSki";state.Text="JetSki • отдельное окно";
+   Append("JetSki открыт. Вставьте публичный адрес (Ctrl+V), укажите уникальное имя ПК и выберите GPU. Скорость и доход смотрите в JetSki. СТОП в HyperSearch закрывает запущенное им окно JetSki и его дочерние процессы.");
+  }catch(Exception e){Stop("Ошибка JetSki");Append("JetSki: "+e.Message);MessageBox.Show(this,e.Message,"Резервный пул");}
+  finally{busy=false;RefreshControls();}
+ }
  async Task UpdateProgram(){
   if(busy||miner!=null)return;
   busy=true;RefreshControls();string oldState=state.Text;bool handoff=false;
@@ -209,20 +230,20 @@ sealed class Dashboard:Form {
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
- void Stop(string reason){++generation;var p=miner;miner=null;EndSession();
+ void Stop(string reason){++generation;var p=miner;miner=null;jetActive=false;EndSession();
   if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{if(!p.HasExited)p.Kill(true);p.WaitForExit(3000);}catch{}p.Dispose();}
   state.Text=reason;rate.Text="—";shares.Text="—";uptime.Text="—";RefreshControls();Profit();Save();}
  async Task Poll(){
   if(polling||closing)return;polling=true;
   try{
-   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";if(!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;state.Text="Нет вычислений • проверьте журнал";Append("Скорость не появилась за 3 минуты. Нажмите СТОП → Исправить запуск. Если не помогло, нажмите Копировать диагностику.");}}}
-   try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";missedTelemetry=0;if(miner!=null&&gpu.Checked&&temp>=83)Stop("Стоп: температура GPU ≥ 83°C");}
-   catch{gpuWatts=null;telemetry.Text="Недоступно";if(miner!=null&&gpu.Checked&&++missedTelemetry>=3)Stop("Стоп: мониторинг GPU недоступен");}
+   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop((jetActive?"JetSki":"QLI")+" завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(!jetActive&&DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";if(!jetActive&&!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;state.Text="Нет вычислений • проверьте журнал";Append("Скорость не появилась за 3 минуты. Если библиотеки уже восстановлены, нажмите СТОП → Резервный пул JetSki. Не запускайте два майнера одновременно.");}}}
+   try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";missedTelemetry=0;if(miner!=null&&(gpu.Checked||jetActive)&&temp>=83)Stop("Стоп: температура GPU ≥ 83°C");}
+   catch{gpuWatts=null;telemetry.Text="Недоступно";if(miner!=null&&(gpu.Checked||jetActive)&&++missedTelemetry>=3)Stop("Стоп: мониторинг GPU недоступен");}
    Profit();SampleSession();string addr=wallet.Text.Trim();if(addr!=lastGpu){lastGpu=addr;lastBalance=DateTime.MinValue;balance.Text="—";}
    if(ValidAddress(addr)&&DateTime.UtcNow-lastBalance>TimeSpan.FromSeconds(60)){lastBalance=DateTime.UtcNow;try{using var cancel=new CancellationTokenSource(10000);using var d=JsonDocument.Parse(await Http.GetStringAsync("https://rpc.qubic.org/v1/balances/"+addr,cancel.Token));var amount=d.RootElement.GetProperty("balance").GetProperty("balance");if(addr==wallet.Text.Trim())balance.Text=amount.ToString();}catch{if(addr==wallet.Text.Trim())balance.Text="Недоступно";}}
   }catch(Exception e){Append("Мониторинг: "+e.Message);}finally{polling=false;}
  }
- void Profit(){net.Text=miner!=null&&gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"Нет данных";}
+ void Profit(){net.Text=!jetActive&&miner!=null&&gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"Нет данных";}
  void BeginSession(){
   try{
    var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);

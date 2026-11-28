@@ -55,8 +55,8 @@ internal static class WindowsDiagnostics {
   using var p=Process.Start(psi)??throw new InvalidOperationException("Не удалось запустить Microsoft VC++.");
   await p.WaitForExitAsync();return p.ExitCode;
  }
- static string Tail(string path,int bytes=24000){
-  try{using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);f.Seek(Math.Max(0,f.Length-bytes),SeekOrigin.Begin);using var r=new StreamReader(f);return r.ReadToEnd();}catch(Exception e){return e.GetType().Name;}
+ static string Tail(string path,int bytes=128000){
+  try{using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);f.Seek(Math.Max(0,f.Length-bytes),SeekOrigin.Begin);using var r=new StreamReader(f);var lines=r.ReadToEnd().Split('\n');var important=lines.Where(x=>!x.Contains("SHARES:",StringComparison.OrdinalIgnoreCase)).TakeLast(100);var status=lines.LastOrDefault(x=>x.Contains("SHARES:",StringComparison.OrdinalIgnoreCase));return string.Join(Environment.NewLine,important)+(status==null?"":Environment.NewLine+"Последняя строка скорости: "+status);}catch(Exception e){return e.GetType().Name;}
  }
  internal static async Task<string> BuildReport(string engine,string? session){
   var b=new StringBuilder();b.AppendLine("Windows: "+Environment.OSVersion+" / "+RuntimeInformation.OSArchitecture);
