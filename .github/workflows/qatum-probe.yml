@@ -1,0 +1,17 @@
+name: Qatum compatibility parser checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/integration/qatum_probe.py
+      - .github/workflows/qatum-probe.yml
+permissions:
+  contents: read
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 research/integration/qatum_probe.py --self-test
