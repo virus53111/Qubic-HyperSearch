@@ -1,0 +1,48 @@
+name: Strong-start canonical yield (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/strong-start/**
+      - .github/workflows/strong-start.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [1,3,5,7,9,11,13,15]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone https://github.com/qubic/Qiner.git /tmp/qiner
+          git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-batch128
+          run-id: 46171505816
+          github-token: ${{ github.token }}
+          path: batch
+      - uses: actions/download-artifact@v4
+        with:
+          name: amplitude-results
+          run-id: 46170263852
+          github-token: ${{ github.token }}
+          path: capture
+      - run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src research/strong-start/start.cpp -o /tmp/directed
+      - run: |
+          set -o pipefail
+          fixture=$(find batch -type f -name batch128.bin)
+          seed=$(find capture -type f -name spectrum.bin)
+          test -f "$seed"
+          echo "dba119684d46aecea0b1bee4c6985c202911e1a46becee4f58650e9b4f9c8b7d  $fixture" | sha256sum -c
+          /tmp/directed "$fixture" "$seed" ${{ matrix.root }} | tee strong-start-results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strong-start-root-${{ matrix.root }}
+          path: strong-start-results.txt
