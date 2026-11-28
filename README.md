@@ -6,7 +6,7 @@
 
 [Qubic HyperSearch — страница скачивания](https://qubic-hypersearch.hatchable.site). Статический сайт на Hatchable (personal/private, project `proj_l2ybIRNq7IZw`), исходник `docs/index.html` хранится здесь; доступ владельцу и приглашённым пользователям. Сайт не выполняет майнинг и не хранит данные кошелька.
 
-## Версия 0.1 — эталонная интеграция QLI
+## Версия 0.1.1 — эталонная интеграция QLI
 
 [Скачать установщик Windows](https://github.com/virus53111/Qubic-HyperSearch/releases/latest/download/QubicHyperSearch-Setup.exe) · [Все версии](https://github.com/virus53111/Qubic-HyperSearch/releases) · [Состояние сборки](https://github.com/virus53111/Qubic-HyperSearch/actions)
 
@@ -27,3 +27,7 @@
 Целевой ориентир ×100–1000 относительно лучшего оптимизированного майнера — гипотеза, не подтверждённое преимущество. Следующий этап: реальный эталонный тест на ПК владельца, проверка протокола custom runner QLI, разработка и измерение экспериментального ядра. Не обещаем прибыль.
 
 Windows и пул пока не проверены на оборудовании владельца. Сборочный workflow выполняет только компиляцию и smoke-test, не майнинг.
+
+### Эксперимент Rolling Engine
+
+[484/484 совпадений с закреплённым Qiner](https://github.com/virus53111/Qubic-HyperSearch/actions/runs/46154005694). Синтетический тест продвижения окна: 171.196x; 2 случайных сети: 1.10149x; timeout: 0.975647x. Не интегрировано в QLI; не подтверждает ускорение майнинга. См. `research/rolling_window.h`. Версия 0.1.1 записывает локальные CSV для базового сравнения.

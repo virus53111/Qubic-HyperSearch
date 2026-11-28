@@ -20,6 +20,7 @@ static class Program {
 sealed record Config(string Address="",string Worker="HyperSearch-PC",bool Gpu=true,bool Cpu=false,int Threads=6,decimal Tariff=.20m,decimal ExtraWatts=60m,decimal Gross=0m);
 sealed class Dashboard:Form {
  const string Repo="virus53111/Qubic-HyperSearch", Tag="v3.14.1.0";
+ const string ArchiveHash="89fae4071a40afcc3c2b2e20ba0a96262687205518b66556ba338ed1ae31350e";
  const string EngineHash="a21cff5a119634654eaa4517f790cf9e99c59691dc0cdb0140ee45db8011b39a";
  const string Releases="https://github.com/"+Repo+"/releases";
  static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QubicHyperSearch");
@@ -35,7 +36,8 @@ sealed class Dashboard:Form {
  readonly System.Windows.Forms.Timer timer=new(){Interval=5000};
  Process? miner; IntPtr job=IntPtr.Zero;
  bool busy,polling,closing; DateTime started, lastRate, lastBalance;
- decimal? gpuWatts; string? lastGpu; int generation;
+ decimal? gpuWatts; string? lastGpu; int generation, missedTelemetry;
+ string? sessionFile; DateTime lastSample;
  static Dashboard(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("QubicHyperSearch/"+Ver);}
  public Dashboard(){
   Directory.CreateDirectory(Root); Text="Qubic HyperSearch  •  v"+Ver; BackColor=Bg; ForeColor=Ink; Font=new Font("Segoe UI",10);
@@ -60,7 +62,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=(_,_)=>{Save();Open(Releases);};
   foreach(var x in new[]{install,start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));buttons.Controls.Add(Link("VC++ runtime",()=>Open("https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist")));actions.Controls.Add(buttons);
-  actions.Controls.Add(Caption("Майнинг запускается только кнопкой. Базовый движок QLI, без заявленного ускорения."));main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Caption("QLI • эталонный режим • CSV сохраняется локально"));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -92,11 +94,12 @@ sealed class Dashboard:Form {
    Directory.CreateDirectory(temp); using var release=JsonDocument.Parse(await Http.GetStringAsync("https://api.github.com/repos/qubic-li/client/releases/tags/"+Tag));
    var assets=release.RootElement.GetProperty("assets").EnumerateArray().Where(a=>{var n=a.GetProperty("name").GetString()??"";return n.Contains("windows",StringComparison.OrdinalIgnoreCase)&&n.Contains("x64",StringComparison.OrdinalIgnoreCase)&&n.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);}).ToList();
    if(assets.Count==0)throw new Exception("Windows ZIP не найден. Откройте официальный релиз QLI.");
-   var asset=assets.First();string url=asset.GetProperty("browser_download_url").GetString()!;
+   var asset=assets.Single(a=>a.GetProperty("name").GetString()=="qli-Client-3.14.1.0-Windows-x64.zip");string url=asset.GetProperty("browser_download_url").GetString()!;
    if(!url.StartsWith("https://github.com/qubic-li/client/releases/download/",StringComparison.Ordinal))throw new Exception("Неожиданный URL.");
    string zip=Path.Combine(temp,"engine.zip"),stage=Path.Combine(temp,"stage");
    using(var response=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead)){response.EnsureSuccessStatusCode();await using var src=await response.Content.ReadAsStreamAsync();await using var dst=File.Create(zip);await src.CopyToAsync(dst);}
    if(asset.TryGetProperty("digest",out var dig)&&dig.ValueKind==JsonValueKind.String&&dig.GetString() is string expected&&expected.StartsWith("sha256:")){using var f=File.OpenRead(zip);if(!Convert.ToHexString(SHA256.HashData(f)).Equals(expected[7..],StringComparison.OrdinalIgnoreCase))throw new Exception("SHA-256 архива не совпал.");}
+   using(var f=File.OpenRead(zip)){if(!Convert.ToHexString(SHA256.HashData(f)).Equals(ArchiveHash,StringComparison.OrdinalIgnoreCase))throw new Exception("Архив не соответствует закреплённому SHA-256.");}
    ZipFile.ExtractToDirectory(zip,stage);var exe=Directory.EnumerateFiles(stage,"qli-Client.exe",SearchOption.AllDirectories).Single();
    if(!VerifyEngine(exe))throw new Exception("SHA-256 qli-Client.exe не совпал с опубликованным.");
    if(Directory.Exists(Engine))Directory.Delete(Engine,true);Directory.CreateDirectory(Path.GetDirectoryName(Engine)!);Directory.Move(stage,Engine);Append("QLI установлен. SHA-256 исполняемого файла проверен.");state.Text="Готов к запуску";
@@ -112,34 +115,51 @@ sealed class Dashboard:Form {
   try{
    if(!VerifyEngine(exe))throw new Exception("Изменился SHA-256 QLI. Переустановите движок.");
    Save();string cwd=Path.GetDirectoryName(exe)!;
-   var config=new {ClientSettings=new {qubicAddress=addr,alias=name,pps=true,autoUpdate=false,displayDetailedHashrates=true,trainer=new {gpu=gpu.Checked,gpuVersion="CUDA",cpu=cpu.Checked,cpuVersion="AVX2",cpuThreads=(int)threads.Value}}};
+   var config=new {ClientSettings=new {poolAddress="wss://wps.qubic.li/ws",qubicAddress=addr,alias=name,pps=true,autoUpdate=false,displayDetailedHashrates=true,trainer=new {gpu=gpu.Checked,gpuVersion="CUDA",cpu=cpu.Checked,cpuVersion="AVX2",cpuThreads=(int)threads.Value}}};
    File.WriteAllText(Path.Combine(cwd,"appsettings.json"),JsonSerializer.Serialize(config,new JsonSerializerOptions{WriteIndented=true}));
    var psi=new ProcessStartInfo(exe){WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
    var p=new Process{StartInfo=psi};int token=++generation;
    p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};p.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};
    job=CreateKillJob();if(!p.Start())throw new Exception("QLI не запущен.");miner=p;
    if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить дочерние процессы. Майнинг отменён.");
-   p.BeginOutputReadLine();p.BeginErrorReadLine();started=DateTime.UtcNow;lastRate=DateTime.MinValue;rate.Text="—";shares.Text="—";state.Text="QLI запущен • ожидаем задания";RefreshControls();Append("QLI PPS: "+name);
+   p.BeginOutputReadLine();p.BeginErrorReadLine();started=DateTime.UtcNow;lastRate=DateTime.MinValue;missedTelemetry=0;BeginSession();rate.Text="—";shares.Text="—";state.Text="QLI запущен • ожидаем задания";RefreshControls();Append("QLI PPS: "+name);
   }catch(Exception e){Stop("Ошибка запуска");Append("Запуск: "+e.Message);}
  }
  void OnLine(string line,int token){if(closing||IsDisposed)return;try{BeginInvoke((Action)(()=>{if(token!=generation||miner==null)return;Append(line);var r=ParseRate(line);if(r!=null){rate.Text=r+" it/s";lastRate=DateTime.UtcNow;state.Text="QLI • активен";}var s=ParseShares(line);if(s!=null)shares.Text=s;}));}catch(InvalidOperationException){}}
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null;
- void Stop(string reason){++generation;var p=miner;miner=null;
+ void Stop(string reason){++generation;var p=miner;miner=null;EndSession();
   if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{if(!p.HasExited)p.Kill(true);p.WaitForExit(3000);}catch{}p.Dispose();}
   state.Text=reason;rate.Text="—";shares.Text="—";uptime.Text="—";RefreshControls();Profit();Save();}
  async Task Poll(){
   if(polling||closing)return;polling=true;
   try{
    if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";}}
-   try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";if(miner!=null&&temp>=85)Stop("Стоп: температура GPU ≥ 85°C");}
-   catch{gpuWatts=null;telemetry.Text="Недоступно";}
-   Profit();string addr=wallet.Text.Trim();if(addr!=lastGpu){lastGpu=addr;lastBalance=DateTime.MinValue;balance.Text="—";}
+   try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";missedTelemetry=0;if(miner!=null&&gpu.Checked&&temp>=83)Stop("Стоп: температура GPU ≥ 83°C");}
+   catch{gpuWatts=null;telemetry.Text="Недоступно";if(miner!=null&&gpu.Checked&&++missedTelemetry>=3)Stop("Стоп: мониторинг GPU недоступен");}
+   Profit();SampleSession();string addr=wallet.Text.Trim();if(addr!=lastGpu){lastGpu=addr;lastBalance=DateTime.MinValue;balance.Text="—";}
    if(ValidAddress(addr)&&DateTime.UtcNow-lastBalance>TimeSpan.FromSeconds(60)){lastBalance=DateTime.UtcNow;try{using var cancel=new CancellationTokenSource(10000);using var d=JsonDocument.Parse(await Http.GetStringAsync("https://rpc.qubic.org/v1/balances/"+addr,cancel.Token));var amount=d.RootElement.GetProperty("balance").GetProperty("balance");if(addr==wallet.Text.Trim())balance.Text=amount.ToString();}catch{if(addr==wallet.Text.Trim())balance.Text="Недоступно";}}
   }catch(Exception e){Append("Мониторинг: "+e.Message);}finally{polling=false;}
  }
- void Profit(){net.Text=gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"—";}
+ void Profit(){net.Text=miner!=null&&gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"—";}
+ void BeginSession(){
+  try{
+   var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);
+   sessionFile=Path.Combine(dir,"baseline-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")[..8]+".csv");
+   File.WriteAllText(sessionFile,"utc,seconds,version,engine,mode,cpu_threads,reported_iterations_per_s,reported_shares,gpu_watts\n");
+   lastSample=DateTime.MinValue;Append("Локальный отчёт: "+Path.GetFileName(sessionFile));
+  }catch(Exception e){sessionFile=null;Append("Отчёт: "+e.Message);}
+ }
+ static string CsvField(string v)=>"\""+v.Replace("\"","\"\"")+"\"";
+ void SampleSession(){
+  if(miner==null||sessionFile==null||DateTime.UtcNow-lastSample<TimeSpan.FromSeconds(4))return;
+  lastSample=DateTime.UtcNow;
+  string r=lastRate!=DateTime.MinValue&&DateTime.UtcNow-lastRate<=TimeSpan.FromSeconds(45)?rate.Text.Replace(" it/s","").Replace(',','.'):"";
+  try{var row=new[]{lastSample.ToString("O"),(lastSample-started).TotalSeconds.ToString("F1",CultureInfo.InvariantCulture),Ver,Tag,gpu.Checked?(cpu.Checked?"gpu+cpu":"gpu"):"cpu",cpu.Checked?threads.Value.ToString(CultureInfo.InvariantCulture):"0",r,shares.Text=="—"?"":shares.Text,gpuWatts?.ToString(CultureInfo.InvariantCulture)??""};File.AppendAllText(sessionFile,string.Join(",",row.Select(CsvField))+Environment.NewLine);}
+  catch(Exception e){Append("Запись отчёта: "+e.Message);sessionFile=null;}
+ }
+ void EndSession(){if(sessionFile!=null){Append("Отчёт сохранён: "+sessionFile);sessionFile=null;}}
  static async Task<string> ReadProcess(string exe,string args){using var p=new Process{StartInfo=new ProcessStartInfo(exe,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};p.Start();var output=p.StandardOutput.ReadToEndAsync();var err=p.StandardError.ReadToEndAsync();using var cts=new CancellationTokenSource(4000);try{await p.WaitForExitAsync(cts.Token);}catch{try{p.Kill(true);}catch{}throw;}await err;if(p.ExitCode!=0)throw new Exception("Command failed");return await output;}
  [StructLayout(LayoutKind.Sequential)] struct BasicLimits{public long a,b;public uint flags;public UIntPtr c,d;public uint e;public UIntPtr f;public uint g,h;}
  [StructLayout(LayoutKind.Sequential)] struct IoCounters{public ulong a,b,c,d,e,f;}
