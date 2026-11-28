@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace HyperSearch;
 static class Program {
  [STAThread] static void Main(string[] args) {
-  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()&&BatchEvidence.SelfTest()?0:1; return; }
+  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()&&BatchEvidence.SelfTest()&&PoolProbe.SelfTest()?0:1; return; }
   ApplicationConfiguration.Initialize();
   using var mutex = new Mutex(true,"Local\\QubicHyperSearch",out bool first);
   if(!first){MessageBox.Show("HyperSearch уже открыт.");return;}
@@ -68,7 +68,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));buttons.Controls.Add(Caption("PPLNS • защита GPU 75 °C"));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>{var choice=MessageBox.Show(this,"Да — новый тест 128 траекторий. Нет — прежний тест CPU/CUDA. Отмена — ничего не запускать.","Выбор CUDA теста",MessageBoxButtons.YesNoCancel);if(choice==DialogResult.Yes)await LaunchCudaTest(true);else if(choice==DialogResult.No)await LaunchCudaTest();};reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>{var choice=MessageBox.Show(this,"Да — новый тест 128 траекторий. Нет — прежний тест CPU/CUDA. Отмена — ничего не запускать.","Выбор CUDA теста",MessageBoxButtons.YesNoCancel);if(choice==DialogResult.Yes)await LaunchCudaTest(true);else if(choice==DialogResult.No)await LaunchCudaTest();};reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);var poolRow=Row();poolRow.Controls.Add(Link("Проверить PoolPay • без майнинга",async()=>await CheckPoolPay()));actions.Controls.Add(poolRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();lastCuda=EfficiencyView.LoadLatest(Path.Combine(Root,"benchmarks"));ShowEfficiencyCards();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -263,6 +263,25 @@ sealed class Dashboard:Form {
   }catch(Exception e){Append("Восстановление: "+e.Message);state.Text="Ошибка восстановления";MessageBox.Show(this,e.Message,"Восстановление");}
   finally{busy=false;RefreshControls();if(folder!=null){try{Directory.Delete(folder,true);}catch{}}}
   if(proceed){await InstallEngine(true);Append("Если QLI установлен, выберите NVIDIA CUDA и нажмите ПУСК.");}
+ }
+ async Task CheckPoolPay(){
+  if(busy||miner!=null){MessageBox.Show(this,"Сначала остановите майнер.");return;}
+  if(!ValidAddress(wallet.Text.Trim())){MessageBox.Show(this,"Укажите публичный адрес Qubic.");return;}
+  if(MessageBox.Show(this,"Отправить только публичный адрес пулу PoolPay по защищённому соединению для получения задания? Никакого майнинга, отправки решений, изменения пула или оплаты.","Проверка пула",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  busy=true;RefreshControls();state.Text="PoolPay • проверка";
+  try{
+   var report=await PoolProbe.Run(wallet.Text.Trim());
+   state.Text="PoolPay • задание получено";
+   Append(report);
+   Clipboard.SetText(report);
+   MessageBox.Show(this,"Задание получено. Диагностика скопирована: отправьте её в чат. Совместимость и выплаты ещё не подтверждены.","PoolPay");
+  }catch(Exception e){
+   state.Text="PoolPay • нет задания";
+   // Do not display remote error strings, wallet or raw packets.
+   var error=e is OperationCanceledException?"Истёк срок подключения":e is InvalidDataException?e.Message:"Ошибка защищённого соединения: "+e.GetType().Name;
+   var report="POOL PROBE FAILED: "+error+"; submitted=0; accepted=0";
+   Append(report);Clipboard.SetText(report);MessageBox.Show(this,report,"PoolPay");
+  }finally{busy=false;RefreshControls();}
  }
  async Task CopyDiagnostics(){
   try{

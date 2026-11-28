@@ -162,5 +162,5 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !$remote) { throw 'Cannot verify current main HEAD' }
           $head = ($remote -split '\s+')[0]
           if ($head -ne $env:GITHUB_SHA) { throw "Release source is no longer main HEAD; rebuild from current main." }
-          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Optional supervised offline CUDA batch comparison (128 distinct paths, 3 modes); real mining efficiency explicitly unmeasured. JetSki baseline remains unchanged. No own-engine mining or income multiplier confirmed. Installer is unsigned. Install over existing version to preserve settings." --latest
+          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Read-only PoolPay TLS subscription and job diagnostic; no mining or submission; existing JetSki unchanged. JetSki baseline remains unchanged. No own-engine mining or income multiplier confirmed. Installer is unsigned. Install over existing version to preserve settings." --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
