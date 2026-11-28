@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - research/cuda/**
+      - research/live/walk_fixture.h
       - .github/workflows/cuda-research.yml
 permissions:
   contents: read
@@ -16,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compile CUDA for RTX 3060 (SM 86)
-        run: nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/offline_score.cu -o /tmp/offline-score
+        run: |
+          nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/offline_score.cu -o /tmp/offline-score
+          nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/full_walk.cu -o /tmp/full-walk
       - name: Run CPU reference fixtures only
         run: /tmp/offline-score --cpu-only

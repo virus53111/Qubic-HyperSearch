@@ -1,4 +1,5 @@
 #include "score_bpp9000.h"
+#include "walk_fixture.h"
 #include "fixed_point.h"
 #include "bounded_walk.h"
 #include "vector_walk.h"
@@ -45,20 +46,25 @@ int main(int argc,char** argv){
   if(!a->loadTaskTargets(targets.data(),targets.size()))throw std::runtime_error("target load");
   unsigned char pub[32]{},anchor[32]{},nonce[32]{};
   for(unsigned i=0;i<32;++i){pub[i]=i+1;anchor[i]=i+37;}
+  std::vector<walk_fixture::Case> exported(3);
   for(unsigned trial=0;trial<3;++trial){
    unsigned L=trial==0?1:trial==1?4:10,K=trial*64;
    nonce[0]=1;nonce[1]=0x20|L;nonce[2]=K;nonce[3]=trial+1;
    if(!M::isCanonicalAntNonce(nonce))throw std::runtime_error("nonce is noncanonical");
    a->deriveRootMaterial(pub);a->applyRootMaterial();a->deriveMutationSeeds(pub,nonce,anchor);
    a->shift=0;a->shiftLimit=limit;
+   auto& rec=exported[trial];rec.control=a->controlIndex;rec.output=a->outputIndex;rec.start=0;rec.limit=limit;rec.L=L;rec.K=K;
+   std::memcpy(rec.links,a->neighborIndices,sizeof(rec.links));std::memcpy(rec.lut,a->curLut,sizeof(rec.lut));std::memcpy(rec.initial,a->curInitial,sizeof(rec.initial));std::memcpy(rec.targets,targets.data(),targets.size());std::memcpy(rec.seeds,a->mutationSeed,sizeof(rec.seeds));
    *b=*a;*c=*a; // pool is shared; no owned vector
    auto t=Clock::now();auto r=a->computeScoreFromCurrent(L,K,2);auto u=Clock::now();
    auto q=candidateWalk<Steps>(*b,L,K,2,[](M& m){return fixedPointAdvance<N,W,T>(m);});auto v=Clock::now();
    BoundCounters counts;auto z=boundedWalk<N,W,T,Steps>(*c,L,K,2,counts);auto end=Clock::now();
    if(!same(r,q)||!states(*a,*b)||!same(r,z)||!states(*a,*c))throw std::runtime_error("live-target complete walk mismatch");
+   rec.expected={r.error,r.shift};rec.parent={a->parentRating.error,a->parentRating.shift};std::memcpy(rec.bestLinks,a->bestNeighborIndices,sizeof(rec.bestLinks));std::memcpy(rec.finalLinks,a->neighborIndices,sizeof(rec.finalLinks));
    double ref=std::chrono::duration<double>(u-t).count(),candidate=std::chrono::duration<double>(v-u).count();
    std::cout<<"LIVE TARGET WALK "<<trial+1<<" L="<<L<<" K="<<K<<" steps="<<Steps<<" rating="<<r.error<<"/"<<r.shift<<" reference_s="<<ref<<" candidate_s="<<candidate<<" speedup="<<ref/candidate<<" bounded_s="<<std::chrono::duration<double>(end-v).count()<<" bounded_speedup="<<ref/std::chrono::duration<double>(end-v).count()<<" rejected_early="<<counts.rejected<<" rollouts="<<counts.rollouts<<" avoided_first_frame_emits="<<counts.avoidedFirstFrameEmits<<std::endl;
   }
+  walk_fixture::save(dir+"/full-walk.bin",exported);
   std::cout<<"LIVE TARGET WALK MATCH 3/3 (synthetic identity and anchor; no submission)"<<std::endl;
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
