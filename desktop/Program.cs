@@ -33,7 +33,8 @@ sealed class Dashboard:Form {
  readonly NumericUpDown threads=new(),tariff=new(),extra=new(),gross=new();
  readonly Label state=new(),rate=new(),shares=new(),telemetry=new(),net=new(),balance=new(),uptime=new(),average=new(),energy=new(),efficiency=new();
  readonly SessionStats stats=new();
- readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new();
+ readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new(),benchmark=new();
+ long testDeadline;
  readonly System.Windows.Forms.Timer timer=new(){Interval=2000};
  Process? miner; IntPtr job=IntPtr.Zero;
  bool busy,polling,closing,jetActive,balancePolling; DateTime started, lastRate, lastBalance;
@@ -63,7 +64,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));buttons.Controls.Add(Caption("PPLNS • защита GPU 75 °C"));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -106,8 +107,8 @@ sealed class Dashboard:Form {
  static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[A-Z]{60}\z");
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
- void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
- async Task LaunchJetSki(){
+ void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ async Task LaunchJetSki(bool timedTest=false){
   if(busy||miner!=null)return;
   string address=wallet.Text.Trim(),name=worker.Text.Trim();
   if(!ValidAddress(address)||address.All(c=>c=='A')){MessageBox.Show(this,"Сначала укажите публичный адрес Qubic.");return;}
@@ -137,7 +138,8 @@ sealed class Dashboard:Form {
    p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};p.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};
    try{if(!p.Start())throw new Exception("JetSki не запущен.");miner=p;}catch{p.Dispose();throw;}
    if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить дочерние процессы JetSki.");
-   jetActive=true;started=DateTime.UtcNow;missedTelemetry=0;lastRate=DateTime.MinValue;lastPositiveRate=started;warnedZero=false;BeginSession();
+   jetActive=true;started=DateTime.UtcNow;missedTelemetry=0;lastRate=DateTime.MinValue;lastPositiveRate=started;warnedZero=false;testDeadline=timedTest?Environment.TickCount64+15*60*1000:0;BeginSession();
+   if(timedTest)Append("Контрольный тест: автоматический СТОП через 15 минут.");
    rate.Text="—";shares.Text="—";state.Text="JetSki • ожидаем задания";
    p.BeginOutputReadLine();p.BeginErrorReadLine();
    Append("JetSki PPLNS запущен: "+name+". Статистика читается из реального журнала.");
@@ -253,12 +255,13 @@ sealed class Dashboard:Form {
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
- void Stop(string reason){++generation;var p=miner;miner=null;jetActive=false;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
+ void Stop(string reason){testDeadline=0;++generation;var p=miner;miner=null;jetActive=false;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
   if(p!=null){try{if(!p.HasExited)p.Kill(true);}catch{}}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{p.WaitForExit(3000);}catch{}p.Dispose();}
   state.Text=reason;rate.Text="—";stats.BreakPower();RefreshControls();Profit();Save();}
  async Task Poll(){
   if(polling||closing)return;polling=true;
   try{
+   if(miner!=null&&testDeadline!=0&&Environment.TickCount64>=testDeadline)Stop("Контрольный тест 15 мин завершён");
    if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop((jetActive?"JetSki":"QLI")+" завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="Нет свежих данных";if(jetActive)state.Text=stats.Status(DateTime.UtcNow);if(!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;Append("Нет свежей положительной скорости за 3 минуты. Смотрите статус задания и журнал; это не доказывает остановку вычислений.");}}}
    try{
     var m=await GpuSafety.Read();if(closing)return;
