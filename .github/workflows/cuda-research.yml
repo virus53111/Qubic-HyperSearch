@@ -6,6 +6,7 @@ on:
     paths:
       - research/cuda/**
       - research/live/walk_fixture.h
+      - research/live/resident_control.h
       - .github/workflows/cuda-research.yml
 permissions:
   contents: read
@@ -20,5 +21,6 @@ jobs:
         run: |
           nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/offline_score.cu -o /tmp/offline-score
           nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/full_walk.cu -o /tmp/full-walk
+          nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/resident_walk.cu -o /tmp/resident-walk
       - name: Run CPU reference fixtures only
         run: /tmp/offline-score --cpu-only
