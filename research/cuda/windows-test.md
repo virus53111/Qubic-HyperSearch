@@ -1,0 +1,3 @@
+# Windows diagnostic v0.2.0
+
+The second Linux CUDA build succeeded and CPU slice comparisons matched 48/48. Windows package now requires a native SM86 executable and CPU fixture check on CI, with static CUDA runtime. The user must explicitly launch the offline test; no wallet or pool is used by the native executable. GPU temperature precheck <=60 C, stop >=70 C, driver limit <=110 W, telemetry failure stop, 180-second host deadline, and Windows job object are used. Short kernels reduce but cannot eliminate driver hangs. Actual GPU correctness and timing remain unverified. No speedup in mining claimed. Previous release remains available until this build succeeds.

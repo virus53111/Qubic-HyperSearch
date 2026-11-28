@@ -13,7 +13,40 @@ concurrency:
   group: windows-release-main
   cancel-in-progress: false
 jobs:
+  cuda-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76
+        with:
+          cuda: "12.9.0"
+          method: network
+          sub-packages: '["nvcc","cudart"]'
+      - name: Compile standalone CUDA test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual C++ compiler missing' }
+          $envScript = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $nvcc = Join-Path $env:CUDA_PATH 'bin\nvcc.exe'
+          if (!(Test-Path $nvcc)) { throw 'CUDA compiler missing' }
+          New-Item -ItemType Directory -Force native | Out-Null
+          @("@echo off", "call `"$envScript`" || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/offline_score.cu -o native/HyperSearchCudaTest.exe", "exit /b %errorlevel%") | Set-Content compile-cuda.cmd -Encoding ascii
+          cmd /c compile-cuda.cmd
+          if ($LASTEXITCODE -ne 0) { throw 'CUDA build failed' }
+          & ./native/HyperSearchCudaTest.exe --cpu-only
+          if ($LASTEXITCODE -ne 0) { throw 'CUDA CPU fixture check failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-cuda-windows
+          path: native/HyperSearchCudaTest.exe
+          if-no-files-found: error
   package:
+    needs: cuda-build
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -27,6 +60,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet publish desktop/HyperSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-cuda-windows
+          path: publish
       - name: Test parsing and input validation
         shell: pwsh
         run: |
@@ -67,6 +104,10 @@ jobs:
           if ((Get-FileHash $settings).Hash -ne $before) { throw 'Settings were changed' }
           $p = Start-Process (Join-Path $target 'QubicHyperSearch.exe') -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Installed app self-test failed' }
+          $native = Join-Path $target 'HyperSearchCudaTest.exe'
+          if (!(Test-Path $native)) { throw 'Installed CUDA component missing' }
+          & $native --cpu-only
+          if ($LASTEXITCODE -ne 0) { throw 'Installed CUDA CPU fixture check failed' }
           $expected = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $actual = (Get-Item (Join-Path $target 'QubicHyperSearch.exe')).VersionInfo.ProductVersion
           if (!$actual.StartsWith($expected)) { throw "Unexpected installed version: $actual" }
@@ -82,5 +123,5 @@ jobs:
         run: |
           $version = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $tag = "v$version-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Baseline QLI integration; experimental speedup not proven. Installer is unsigned. Install over existing version to preserve settings." --latest
+          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. JetSki baseline and separate offline CUDA diagnostic; real mining acceleration not proven. Installer is unsigned. Install over existing version to preserve settings." --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
