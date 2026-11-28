@@ -1,0 +1,60 @@
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - desktop/**
+      - installer/**
+      - .github/workflows/windows-release.yml
+permissions:
+  contents: write
+concurrency:
+  group: windows-release-main
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build Windows x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish desktop/HyperSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Test parsing and input validation
+        shell: pwsh
+        run: |
+          $p = Start-Process ./publish/QubicHyperSearch.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Self test failed: $($p.ExitCode)" }
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed' }
+          }
+          & $iscc installer/HyperSearch.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+          $hash = (Get-FileHash dist/QubicHyperSearch-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  QubicHyperSearch-Setup.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QubicHyperSearch-Windows
+          path: dist/*
+      - name: Publish to private GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v0.1.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Baseline QLI integration; experimental speedup not proven. Installer is unsigned. Install over existing version to preserve settings." --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
