@@ -6,6 +6,13 @@ internal static class JetSkiFallback {
  const string Url="https://github.com/jtskxx/JETSKI-QUBIC-POOL/releases/download/latest/qubjetski-Windows-v4.5.zip";
  const string Hash="1dfcda59c9f7fdf13b9b0111e332e7c21df7ff402994f98e7484a438818cbae5";
  const long Size=71215802;
+ internal static string[] Arguments(string wallet,string worker,bool gpu,bool cpu,int threads){
+  var args=new List<string>{"-wallet",wallet,"-workername",worker,"-pplns"};
+  if(gpu)args.AddRange(new[]{"-gpu","-gpu-version","CUDA"});
+  if(cpu)args.AddRange(new[]{"-cpu","-threads",threads.ToString(System.Globalization.CultureInfo.InvariantCulture)});
+  args.Add("-start");return args.ToArray();
+ }
+ internal static bool SelfTest()=>Arguments("A","B",true,false,6).SequenceEqual(new[]{"-wallet","A","-workername","B","-pplns","-gpu","-gpu-version","CUDA","-start"})&&Arguments("A","B",false,true,6).SequenceEqual(new[]{"-wallet","A","-workername","B","-pplns","-cpu","-threads","6","-start"});
  static async Task<bool> Verify(string file,CancellationToken cancel){
   if(!File.Exists(file)||new FileInfo(file).Length!=Size)return false;
   await using var stream=File.OpenRead(file);
@@ -13,7 +20,7 @@ internal static class JetSkiFallback {
  }
  internal static async Task<string> Prepare(HttpClient client,string root,IProgress<int> progress,CancellationToken cancel){
   Directory.CreateDirectory(root);
-  string archive=Path.Combine(root,"qubjetski-Windows-v4.5.zip"),part=archive+".part",install=Path.Combine(root,"client");
+  string archive=Path.Combine(root,"qubjetski-Windows-v4.5.zip"),part=archive+".part",install=Path.Combine(root,"console");
   if(!await Verify(archive,cancel)){
    try{
     using var response=await client.GetAsync(Url,HttpCompletionOption.ResponseHeadersRead,cancel);response.EnsureSuccessStatusCode();
@@ -30,7 +37,7 @@ internal static class JetSkiFallback {
   }
   // Existing local configuration is retained. Verify each shipped executable and DLL against the pinned archive before launch.
   using var zip=ZipFile.OpenRead(archive);
-  var launcher=zip.Entries.Single(x=>x.Name.Equals("qubjetski-Miner.exe",StringComparison.OrdinalIgnoreCase));
+  var launcher=zip.Entries.Single(x=>x.Name.Equals("trainer-manager.exe",StringComparison.OrdinalIgnoreCase));
   string FullPath(ZipArchiveEntry entry){
    string path=Path.GetFullPath(Path.Combine(install,entry.FullName.Replace('/',Path.DirectorySeparatorChar)));
    if(!path.StartsWith(Path.GetFullPath(install)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Invalid archive path.");
