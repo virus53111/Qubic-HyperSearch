@@ -48,14 +48,14 @@ static BatchTiming runCorpus(const std::vector<walk_fixture::Case>& c,unsigned w
 }
 int main(int argc,char** argv){
  try{
-  if(argc!=3)throw std::runtime_error("usage: resident-batch --validate|--gpu32|--gpu64|--gpu128|--gpu128t128|--gpu128s512|--gpu128bound|--gpu128s512bound fixture.bin");
+  if(argc!=3)throw std::runtime_error("usage: resident-batch --validate|--suite|--gpu32|--gpu64|--gpu128|--gpu128t128|--gpu128s512|--gpu128bound|--gpu128s512bound fixture.bin");
   auto c=batch_fixture::load(argv[2],batch_fixture::Count);
   std::string mode=argv[1];
   if(mode=="--validate"){
    std::cout<<"BATCH FIXTURE VALID "<<c.size()<<"/"<<batch_fixture::Count<<" GPU NOT TESTED"<<std::endl;
    return 0;
   }
-  if(mode!="--gpu32"&&mode!="--gpu64"&&mode!="--gpu128"&&mode!="--gpu128t128"&&mode!="--gpu128s512"&&mode!="--gpu128bound"&&mode!="--gpu128s512bound")
+  if(mode!="--suite"&&mode!="--gpu32"&&mode!="--gpu64"&&mode!="--gpu128"&&mode!="--gpu128t128"&&mode!="--gpu128s512"&&mode!="--gpu128bound"&&mode!="--gpu128s512bound")
    throw std::runtime_error("unknown mode");
   int count=0;check(cudaGetDeviceCount(&count));
   if(count!=1)throw std::runtime_error("exactly one GPU required");
@@ -63,7 +63,16 @@ int main(int argc,char** argv){
   std::cout<<"BATCH DEVICE "<<prop.name<<" SMs="<<prop.multiProcessorCount<<std::endl;
   // Initialize context outside measured intervals equally for each mode.
   check(cudaFree(nullptr));
-  if(mode=="--gpu32")runCorpus<256>(c,32);
+  if(mode=="--suite"){
+   // Fixed order; diagnostic only, not a statistically independent energy test.
+   auto base=runCorpus<256>(c,32);
+   auto wide=runCorpus<256>(c,128);
+   auto opt=runCorpus<256,512,true>(c,128);
+   std::cout<<"BATCH SUITE MATCH 384/384 base32_s="<<base.seconds<<" wide128_s="<<wide.seconds
+    <<" opt128_s="<<opt.seconds<<" wide_over_base="<<base.seconds/wide.seconds
+    <<" opt_over_wide="<<wide.seconds/opt.seconds<<" opt_over_base="<<base.seconds/opt.seconds<<std::endl;
+  }
+  else if(mode=="--gpu32")runCorpus<256>(c,32);
   else if(mode=="--gpu64")runCorpus<256>(c,64);
   else if(mode=="--gpu128")runCorpus<256>(c,128);
   else if(mode=="--gpu128t128")runCorpus<128>(c,128);

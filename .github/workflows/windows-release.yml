@@ -32,6 +32,12 @@ jobs:
           run-id: 46168965545
           github-token: ${{ github.token }}
           path: live-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-batch128
+          run-id: 46171505816
+          github-token: ${{ github.token }}
+          path: batch-fixture
       - name: Compile standalone CUDA test
         shell: pwsh
         run: |
@@ -42,7 +48,7 @@ jobs:
           $nvcc = Join-Path $env:CUDA_PATH 'bin\nvcc.exe'
           if (!(Test-Path $nvcc)) { throw 'CUDA compiler missing' }
           New-Item -ItemType Directory -Force native | Out-Null
-          @("@echo off", "call `"$envScript`" || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/offline_score.cu -o native/HyperSearchCudaTest.exe || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/resident_walk.cu -o native/HyperSearchFullWalk.exe", "exit /b %errorlevel%") | Set-Content compile-cuda.cmd -Encoding ascii
+          @("@echo off", "call `"$envScript`" || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/offline_score.cu -o native/HyperSearchCudaTest.exe || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/resident_walk.cu -o native/HyperSearchFullWalk.exe || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/resident_batch.cu -o native/HyperSearchBatch.exe", "exit /b %errorlevel%") | Set-Content compile-cuda.cmd -Encoding ascii
           cmd /c compile-cuda.cmd
           if ($LASTEXITCODE -ne 0) { throw 'CUDA build failed' }
           & ./native/HyperSearchCudaTest.exe --cpu-only
@@ -52,6 +58,12 @@ jobs:
           Copy-Item $fixtures[0].FullName native/full-walk.bin
           & ./native/HyperSearchFullWalk.exe --cpu-replay native/full-walk.bin
           if ($LASTEXITCODE -ne 0) { throw 'Full CPU replay fixture failed' }
+          $batch = @(Get-ChildItem batch-fixture -Recurse -File -Filter batch128.bin)
+          if ($batch.Count -ne 1) { throw 'Expected exactly one validated batch' }
+          if ((Get-FileHash $batch[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dba119684d46aecea0b1bee4c6985c202911e1a46becee4f58650e9b4f9c8b7d') { throw 'Batch fixture hash mismatch' }
+          Copy-Item $batch[0].FullName native/batch128.bin
+          & ./native/HyperSearchBatch.exe --validate native/batch128.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Batch fixture validation failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: native-cuda-windows
@@ -123,6 +135,11 @@ jobs:
           $full = Join-Path $target 'HyperSearchFullWalk.exe'
           $fixture = Join-Path $target 'full-walk.bin'
           if (!(Test-Path $full) -or !(Test-Path $fixture)) { throw 'Installed full walk missing' }
+          $batch = Join-Path $target 'HyperSearchBatch.exe'
+          $batchFixture = Join-Path $target 'batch128.bin'
+          if (!(Test-Path $batch) -or !(Test-Path $batchFixture)) { throw 'Installed batch components missing' }
+          & $batch --validate $batchFixture
+          if ($LASTEXITCODE -ne 0) { throw 'Installed batch validation failed' }
           $expected = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $actual = (Get-Item (Join-Path $target 'QubicHyperSearch.exe')).VersionInfo.ProductVersion
           if (!$actual.StartsWith($expected)) { throw "Unexpected installed version: $actual" }
@@ -145,5 +162,5 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !$remote) { throw 'Cannot verify current main HEAD' }
           $head = ($remote -split '\s+')[0]
           if ($head -ne $env:GITHUB_SHA) { throw "Release source is no longer main HEAD; rebuild from current main." }
-          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Clear active-engine and local CUDA-test indicators; real mining efficiency explicitly unmeasured. JetSki baseline remains unchanged. No own-engine mining or income multiplier confirmed. Installer is unsigned. Install over existing version to preserve settings." --latest
+          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. Optional supervised offline CUDA batch comparison (128 distinct paths, 3 modes); real mining efficiency explicitly unmeasured. JetSki baseline remains unchanged. No own-engine mining or income multiplier confirmed. Installer is unsigned. Install over existing version to preserve settings." --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

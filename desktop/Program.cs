@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace HyperSearch;
 static class Program {
  [STAThread] static void Main(string[] args) {
-  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()?0:1; return; }
+  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()&&BatchEvidence.SelfTest()?0:1; return; }
   ApplicationConfiguration.Initialize();
   using var mutex = new Mutex(true,"Local\\QubicHyperSearch",out bool first);
   if(!first){MessageBox.Show("HyperSearch уже открыт.");return;}
@@ -36,7 +36,7 @@ sealed class Dashboard:Form {
  readonly Label activeEngine=new(),computeGain=new(),paidGain=new();
  EfficiencyView.CudaResult? lastCuda;
  readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new(),benchmark=new(),cudaTest=new();
- bool researchActive; Task<string>? researchOut,researchErr;
+ bool researchActive,batchResearch; Task<string>? researchOut,researchErr;
  long testDeadline;
  readonly System.Windows.Forms.Timer timer=new(){Interval=2000};
  Process? miner; IntPtr job=IntPtr.Zero;
@@ -68,7 +68,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));buttons.Controls.Add(Caption("PPLNS • защита GPU 75 °C"));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>await LaunchCudaTest();reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>{var choice=MessageBox.Show(this,"Да — новый тест 128 траекторий. Нет — прежний тест CPU/CUDA. Отмена — ничего не запускать.","Выбор CUDA теста",MessageBoxButtons.YesNoCancel);if(choice==DialogResult.Yes)await LaunchCudaTest(true);else if(choice==DialogResult.No)await LaunchCudaTest();};reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();lastCuda=EfficiencyView.LoadLatest(Path.Combine(Root,"benchmarks"));ShowEfficiencyCards();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -135,14 +135,14 @@ sealed class Dashboard:Form {
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
  void RefreshControls(){ShowEfficiencyCards();bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;cudaTest.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
- async Task LaunchCudaTest(){
+ async Task LaunchCudaTest(bool batch=false){
   if(busy||miner!=null)return;
   if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Выберите только NVIDIA CUDA.");return;}
-  if(MessageBox.Show(this,"Сравнение полного поиска CPU и двух CUDA-алгоритмов на сохранённых данных QUBIC. До 6 минут, не майнинг. Проверка температуры, мощности и точности. Продолжить?","Эксперимент CUDA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  if(MessageBox.Show(this,batch?"Три CUDA режима на одинаковых 128 эталонных траекториях. До 6 минут. Проверяем точность и скорость, НЕ майнинг. Стоп при 70°C или потере лимита. Продолжить?":"Сравнение полного поиска CPU и двух CUDA-алгоритмов на сохранённых данных QUBIC. До 6 минут, не майнинг. Проверка температуры, мощности и точности. Продолжить?","Эксперимент CUDA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   busy=true;RefreshControls();state.Text="CUDA • подготовка";
   try{
-   var exe=Path.Combine(AppContext.BaseDirectory,"HyperSearchFullWalk.exe");
-   var fixture=Path.Combine(AppContext.BaseDirectory,"full-walk.bin");
+   var exe=Path.Combine(AppContext.BaseDirectory,batch?"HyperSearchBatch.exe":"HyperSearchFullWalk.exe");
+   var fixture=Path.Combine(AppContext.BaseDirectory,batch?"batch128.bin":"full-walk.bin");
    if(!File.Exists(fixture))throw new Exception("Отсутствует проверенное задание QUBIC.");
    if(!File.Exists(exe))throw new Exception("Компонент CUDA отсутствует. Обновите программу.");
    var m=await GpuSafety.Read();
@@ -153,15 +153,15 @@ sealed class Dashboard:Form {
    }
    if(m.Temp>60||!GpuSafety.SafeLimit(m.Limit))throw new Exception("Безопасные условия не подтверждены.");
    var psi=new ProcessStartInfo(exe){WorkingDirectory=AppContext.BaseDirectory,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-   psi.ArgumentList.Add("--gpu-suite");psi.ArgumentList.Add(fixture);
+   psi.ArgumentList.Add(batch?"--suite":"--gpu-suite");psi.ArgumentList.Add(fixture);
    job=CreateKillJob();var p=new Process{StartInfo=psi};
    try{if(!p.Start())throw new Exception("CUDA тест не запущен.");miner=p;}catch{p.Dispose();throw;}
    if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить процесс CUDA.");
-   researchActive=true;jetActive=false;started=DateTime.UtcNow;missedTelemetry=0;testDeadline=Environment.TickCount64+360000;stats.Reset(started);
+   researchActive=true;batchResearch=batch;jetActive=false;started=DateTime.UtcNow;missedTelemetry=0;testDeadline=Environment.TickCount64+360000;stats.Reset(started);
    researchOut=p.StandardOutput.ReadToEndAsync();researchErr=p.StandardError.ReadToEndAsync();
    var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-full-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,"HyperSearch "+Ver+" full walk started; awaiting completion."+Environment.NewLine);
    rate.Text="Тест";shares.Text="Не майнинг";average.Text="—";energy.Text="—";efficiency.Text="—";state.Text="CUDA • проверка";
-   Append("Полный тест CUDA запущен. CPU + два GPU варианта, до 360 с. Стоп при 70°C или потере безопасного лимита. Не приносит монеты.");
+   Append(batch?"Массовый тест CUDA: 128 путей × 3 режима, до 360 с. Стоп при 70°C. Не майнинг.":"Полный тест CUDA запущен. CPU + два GPU варианта, до 360 с. Стоп при 70°C или потере безопасного лимита. Не приносит монеты.");
   }catch(Exception e){Stop("CUDA • запуск отменён");Append(e.Message);MessageBox.Show(this,e.Message);}
   finally{busy=false;RefreshControls();}
  }
@@ -170,11 +170,13 @@ sealed class Dashboard:Form {
   string output=researchOut==null?"":await researchOut;
   string error=researchErr==null?"":await researchErr;
   if(token!=generation||miner!=p)return;
-  bool passed=code==0&&output.Contains("FULL CPU MATCH 3/3",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--gpu-replay",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--packed256",StringComparison.Ordinal)&&output.Contains("FULL SUITE MATCH 9/9",StringComparison.Ordinal);
+  bool batch=batchResearch;
+  bool passed=code==0&&(batch?BatchEvidence.Parse(output)!=null:output.Contains("FULL CPU MATCH 3/3",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--gpu-replay",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--packed256",StringComparison.Ordinal)&&output.Contains("FULL SUITE MATCH 9/9",StringComparison.Ordinal));
   string report="HyperSearch "+Ver+" offline CUDA test"+Environment.NewLine+output+Environment.NewLine+error+Environment.NewLine+stats.Summary()+Environment.NewLine+"Exit: "+code+"; passed: "+passed;
   try{var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+ "-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,report);}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}
-  if(passed){var result=EfficiencyView.Parse(report);if(result!=null)lastCuda=result;}
-  Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?"9/9 циклов":"Ошибка теста";
+  if(passed&&!batch){var result=EfficiencyView.Parse(report);if(result!=null)lastCuda=result;}
+  if(passed&&batch&&BatchEvidence.Parse(output) is { } resultBatch)Append($"Массовый тест: 32 блока {128/resultBatch.Base:0.00} путей/с; 128 блоков {128/resultBatch.Wide:0.00} путей/с; оптимизация {128/resultBatch.Opt:0.00} путей/с. Относительно 32 блоков ×{resultBatch.Base/resultBatch.Opt:0.00}. НЕ доход.");
+  Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?(batch?"384/384 путей":"9/9 циклов"):"Ошибка теста";
  }
  async Task LaunchJetSki(bool timedTest=false){
   if(busy||miner!=null)return;
@@ -323,7 +325,7 @@ sealed class Dashboard:Form {
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
- void Stop(string reason){testDeadline=0;++generation;var p=miner;var wasResearch=researchActive;var ro=researchOut;var re=researchErr;miner=null;jetActive=false;researchActive=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
+ void Stop(string reason){testDeadline=0;++generation;var p=miner;var wasResearch=researchActive;var ro=researchOut;var re=researchErr;miner=null;jetActive=false;researchActive=false;batchResearch=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
   if(p!=null){try{if(!p.HasExited)p.Kill(true);}catch{}}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{p.WaitForExit(3000);}catch{}p.Dispose();}
   if(wasResearch&&lastDiagnosticFile!=null&&!reason.StartsWith("CUDA • тест",StringComparison.Ordinal)){try{File.AppendAllText(lastDiagnosticFile,reason+Environment.NewLine+(ro?.IsCompletedSuccessfully==true?ro.Result:"Incomplete stdout")+Environment.NewLine+(re?.IsCompletedSuccessfully==true?re.Result:"Incomplete stderr")+Environment.NewLine+stats.Summary());}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}}
   state.Text=reason;rate.Text="—";stats.BreakPower();RefreshControls();Profit();Save();}
