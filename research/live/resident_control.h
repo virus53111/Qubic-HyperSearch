@@ -13,7 +13,7 @@ using namespace walk_fixture;
 // in order; reverse rollback is necessary when a slot is mutated twice.
 struct Control{
  Score current{},best{},parent{};
- std::uint32_t bestLinks[N*3]{},slots[Stride]{},old[Stride]{};
+ std::uint32_t bestLinks[walk_fixture::N*3]{},slots[Stride]{},old[Stride]{};
  unsigned step=0,start=0,initialized=0,finished=0;
 };
 HS_HD inline bool wins(Score a,Score b){
@@ -22,14 +22,14 @@ HS_HD inline bool wins(Score a,Score b){
 HS_HD inline void prepare(Control& v,std::uint32_t* links,const Case& c){
  for(unsigned j=0;j<c.L;++j){
   auto seed=c.seeds[v.step*Stride+j];
-  unsigned slot=seed%(3*N),target=(seed/(3*N))%N;
+  unsigned slot=seed%(3*walk_fixture::N),target=(seed/(3*walk_fixture::N))%walk_fixture::N;
   v.slots[j]=slot;v.old[j]=links[slot];
-  if(target==links[slot])target=(target+1)%N;
+  if(target==links[slot])target=(target+1)%walk_fixture::N;
   links[slot]=target;
  }
 }
 HS_HD inline void snapshot(Control& v,const std::uint32_t* links){
- for(unsigned i=0;i<3*N;++i)v.bestLinks[i]=links[i];
+ for(unsigned i=0;i<3*walk_fixture::N;++i)v.bestLinks[i]=links[i];
 }
 // One score completion, followed by preparation of the next candidate.
 HS_HD inline void complete(Control& v,std::uint32_t* links,const Case& c,Score trial){

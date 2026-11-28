@@ -9,24 +9,41 @@ struct ResidentWalk{
  Fixture f{};
  Progress p{};
  resident::Control control{};
+ unsigned long long packedLut[N]{};
 };
 
 // At most MAX_SLICE ticks per launch; transition to the next mutation only
 // after a finished score. All recurrence state stays on the GPU between launches.
+template<bool Packed,unsigned Block>
 __global__ void residentSlice(ResidentWalk* all,const walk_fixture::Case* cases,unsigned* done){
  auto& v=all[blockIdx.x];const auto& c=cases[blockIdx.x];
  if(v.control.finished)return;
  __shared__ unsigned char state[2][N];
  const unsigned lane=threadIdx.x;
  auto& p=v.p;auto& f=v.f;
- for(unsigned i=lane;i<N;i+=blockDim.x)state[0][i]=p.state[i];
+ // Wiring changes only between completed rollouts. Cache each lane's
+ // links and 54-bit LUT in registers across the bounded slice.
+ unsigned a[N/Block],b[N/Block],cLink[N/Block];
+ unsigned long long lut[N/Block];
+ #pragma unroll
+ for(unsigned j=0;j<N/Block;++j){
+  unsigned n=lane+j*Block;state[0][n]=p.state[n];
+  if constexpr(Packed){a[j]=f.links[3*n];b[j]=f.links[3*n+1];cLink[j]=f.links[3*n+2];lut[j]=v.packedLut[n];}
+ }
  __syncthreads();
  unsigned parity=0;
  for(unsigned step=0;step<MAX_SLICE;++step){
   auto* prev=state[parity];auto* next=state[parity^1];
-  for(unsigned n=lane;n<N;n+=blockDim.x){
-   const auto* l=f.links+3*n;
-   next[n]=f.lut[27*n+prev[l[0]]+3u*prev[l[1]]+9u*prev[l[2]]];
+  #pragma unroll
+  for(unsigned j=0;j<N/Block;++j){
+   unsigned n=lane+j*Block;
+   if constexpr(Packed){
+    unsigned idx=prev[a[j]]+3u*prev[b[j]]+9u*prev[cLink[j]];
+    next[n]=static_cast<unsigned char>((lut[j]>>(2*idx))&3u);
+   }else{
+    const auto* l=f.links+3*n;
+    next[n]=f.lut[27*n+prev[l[0]]+3u*prev[l[1]]+9u*prev[l[2]]];
+   }
   }
   __syncthreads();
   if(lane==0){++p.tick;grade(p,f,next);}
@@ -55,7 +72,9 @@ __global__ void residentSlice(ResidentWalk* all,const walk_fixture::Case* cases,
 static ResidentWalk init(const walk_fixture::Case& c){
  ResidentWalk v{};auto& f=v.f;
  std::memcpy(f.links,c.links,sizeof(f.links));std::memcpy(f.lut,c.lut,sizeof(f.lut));std::memcpy(f.initial,c.initial,sizeof(f.initial));std::memcpy(f.targets,c.targets,sizeof(f.targets));
- f.control=c.control;f.output=c.output;f.start=c.start;f.limit=c.limit;v.p=initialProgress(f);return v;
+ f.control=c.control;f.output=c.output;f.start=c.start;f.limit=c.limit;v.p=initialProgress(f);
+ for(unsigned n=0;n<N;++n)for(unsigned j=0;j<27;++j)v.packedLut[n]|=static_cast<unsigned long long>(f.lut[27*n+j])<<(2*j);
+ return v;
 }
 template<class X> class DeviceBuffer{
  X* ptr=nullptr;
@@ -67,7 +86,8 @@ public:
 };
 int main(int argc,char** argv){
  try{
-  if(argc!=3||std::string(argv[1])!="--gpu-replay")throw std::runtime_error("Usage: resident-walk --gpu-replay fixture.bin");
+  if(argc!=3)throw std::runtime_error("Usage: resident-walk --gpu-replay|--packed128|--packed256 fixture.bin");
+  std::string mode=argv[1];if(mode!="--gpu-replay"&&mode!="--packed128"&&mode!="--packed256")throw std::runtime_error("unknown mode");
   auto c=walk_fixture::load(argv[2]);constexpr unsigned count=walk_fixture::Count;
   int devices=0;check(cudaGetDeviceCount(&devices));if(devices!=1)throw std::runtime_error("exactly one GPU required");
   std::vector<ResidentWalk> v;for(auto& x:c)v.push_back(init(x));
@@ -79,7 +99,10 @@ int main(int argc,char** argv){
   constexpr unsigned maxLaunches=(walk_fixture::Steps+1)*((T-1+MAX_SLICE-1)/MAX_SLICE);
   // Only compact completion flags cross PCIe after each bounded group.
   for(unsigned i=0;i<maxLaunches;++i){
-   residentSlice<<<count,256>>>(d.get(),cases.get(),flags.get());check(cudaGetLastError());++launches;
+   if(mode=="--packed128")residentSlice<true,128><<<count,128>>>(d.get(),cases.get(),flags.get());
+   else if(mode=="--packed256")residentSlice<true,256><<<count,256>>>(d.get(),cases.get(),flags.get());
+   else residentSlice<false,256><<<count,256>>>(d.get(),cases.get(),flags.get());
+   check(cudaGetLastError());++launches;
    if(launches%16==0||launches==maxLaunches){
     check(cudaMemcpy(finished,flags.get(),sizeof(finished),cudaMemcpyDeviceToHost));
     all=std::all_of(finished,finished+count,[](unsigned x){return x!=0;});if(all)break;
@@ -89,7 +112,7 @@ int main(int argc,char** argv){
   if(!all)throw std::runtime_error("resident walk launch bound exceeded");
   check(cudaMemcpy(v.data(),d.get(),count*sizeof(ResidentWalk),cudaMemcpyDeviceToHost));
   for(unsigned i=0;i<count;++i)resident::verify(v[i].control,v[i].f.links,c[i]);
-  std::cout<<"RESIDENT GPU MATCH 3/3 seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" launches="<<launches<<std::endl;
+  std::cout<<"RESIDENT GPU MATCH 3/3 mode="<<mode<<" seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" launches="<<launches<<std::endl;
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
 }
