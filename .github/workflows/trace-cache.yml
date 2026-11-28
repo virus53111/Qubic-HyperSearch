@@ -1,0 +1,42 @@
+name: Exact trajectory equivalence (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/trace-cache/**
+      - .github/workflows/trace-cache.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone https://github.com/qubic/Qiner.git /tmp/qiner
+          git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-batch128
+          run-id: 46171505816
+          github-token: ${{ github.token }}
+          path: batch
+      - run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src research/trace-cache/cache.cpp -o /tmp/trace-cache
+      - name: Verify full canonical walks and charge cache overhead
+        run: |
+          set -o pipefail
+          fixture=$(find batch -type f -name batch128.bin)
+          test -f "$fixture"
+          echo "dba119684d46aecea0b1bee4c6985c202911e1a46becee4f58650e9b4f9c8b7d  $fixture" | sha256sum -c
+          /tmp/trace-cache "$fixture" ${{ matrix.shard }} | tee trace-results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trace-${{ matrix.shard }}
+          path: trace-results.txt
