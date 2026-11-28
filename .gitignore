@@ -1,0 +1,7 @@
+results/
+build/
+*.exe
+*.log
+.env
+wallet.json
+config.local.json
