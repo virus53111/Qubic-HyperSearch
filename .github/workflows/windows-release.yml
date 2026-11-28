@@ -21,24 +21,59 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore exact native build cache
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: native
+          key: hs-native-windows-sm86-v1-${{ hashFiles('research/cuda/**', 'research/**/*.h', 'research/**/*.hpp', 'research/**/*.cuh', '.github/workflows/windows-release.yml') }}
+      - name: Check proven native source revision
+        id: reuse
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          git diff --quiet a927eabfa63dd450a44aeb6d607cfa5685a0fb75 HEAD -- research/cuda ':(glob)research/**/*.h' ':(glob)research/**/*.hpp' ':(glob)research/**/*.cuh'
+          if ($LASTEXITCODE -eq 0) { "allowed=true" >> $env:GITHUB_OUTPUT }
+          elseif ($LASTEXITCODE -eq 1) { "allowed=false" >> $env:GITHUB_OUTPUT }
+          else { throw 'Cannot compare native inputs' }
+      - name: Reuse verified 0.2.5 native artifact
+        id: seed
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse.outputs.allowed == 'true'
+        shell: pwsh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'native-verified.zip'
+          Invoke-WebRequest -Uri 'https://api.github.com/repos/virus53111/Qubic-HyperSearch/actions/artifacts/15275489026/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '414969c028f0b37385e75186d09ae9abeb07f315f370544bbc173a0f87058c2d') { throw 'Native artifact digest mismatch' }
+          Expand-Archive $zip -DestinationPath native -Force
+          "ready=true" >> $env:GITHUB_OUTPUT
       - uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.seed.outputs.ready != 'true'
         with:
           cuda: "12.9.0"
           method: network
           sub-packages: '["nvcc","cudart"]'
       - uses: actions/download-artifact@v4
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.seed.outputs.ready != 'true'
         with:
           name: live-task-replay
           run-id: 46168965545
           github-token: ${{ github.token }}
           path: live-fixture
       - uses: actions/download-artifact@v4
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.seed.outputs.ready != 'true'
         with:
           name: validated-batch128
           run-id: 46171505816
           github-token: ${{ github.token }}
           path: batch-fixture
       - name: Compile standalone CUDA test
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.seed.outputs.ready != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -64,10 +99,35 @@ jobs:
           Copy-Item $batch[0].FullName native/batch128.bin
           & ./native/HyperSearchBatch.exe --validate native/batch128.bin
           if ($LASTEXITCODE -ne 0) { throw 'Batch fixture validation failed' }
+      - name: Check all native binaries and fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = @('HyperSearchCudaTest.exe','HyperSearchFullWalk.exe','HyperSearchBatch.exe','full-walk.bin','batch128.bin')
+          $actual = @()
+          foreach ($n in $names) {
+            $p = Join-Path native $n
+            if (!(Test-Path $p -PathType Leaf)) { throw "Missing native file: $n" }
+            $actual += "$((Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant())  $n"
+          }
+          if ('${{ steps.native-cache.outputs.cache-hit }}' -eq 'true') {
+            if (!(Test-Path native/manifest.sha256)) { throw 'Cache manifest absent' }
+            if (Compare-Object @(Get-Content native/manifest.sha256) $actual) { throw 'Native cache manifest mismatch' }
+          } else {
+            $actual | Set-Content native/manifest.sha256 -Encoding ascii
+          }
+          if ((Get-FileHash native/batch128.bin -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dba119684d46aecea0b1bee4c6985c202911e1a46becee4f58650e9b4f9c8b7d') { throw 'Batch fixture hash mismatch' }
+          & ./native/HyperSearchCudaTest.exe --cpu-only
+          if ($LASTEXITCODE -ne 0) { throw 'Native CPU fixture check failed' }
+          & ./native/HyperSearchBatch.exe --validate native/batch128.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Native batch validation failed' }
+          Write-Host "NATIVE SOURCE: cache=${{ steps.native-cache.outputs.cache-hit }} seed=${{ steps.seed.outputs.ready }}"
       - uses: actions/upload-artifact@v4
         with:
           name: native-cuda-windows
-          path: native/*
+          path: |
+            native/*.exe
+            native/*.bin
           if-no-files-found: error
   package:
     needs: cuda-build
@@ -155,6 +215,12 @@ jobs:
         run: |
           $version = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $tag = "v$version-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          # Workflow-only changes test packaging without republishing the same version.
+          $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -eq 0 -and $latest.StartsWith("v$version-build.")) {
+            Write-Host "Version $version is already published; no redundant release."
+            exit 0
+          }
           # GitHub Actions cannot tag a historical commit whose workflow files differ
           # from the default branch. Never publish an installer against a different
           # source revision. Freeze main during release builds; fail on stale HEAD.
