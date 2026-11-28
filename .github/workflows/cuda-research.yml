@@ -1,0 +1,21 @@
+name: Offline CUDA prototype build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/cuda/**
+      - .github/workflows/cuda-research.yml
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile CUDA for RTX 3060 (SM 86)
+        run: nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/offline_score.cu -o /tmp/offline-score
+      - name: Run CPU reference fixtures only
+        run: /tmp/offline-score --cpu-only
