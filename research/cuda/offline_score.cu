@@ -35,38 +35,67 @@ static Rating reference(const Fixture& f){
  }
 }
 
-// One block per candidate. Shared memory ping-pong state, shared rolling error
-// ring. Uniform exit after synchronization; no approximate scores or atomics.
-// This is a correctness-first baseline, not a tuned GPU miner.
-__global__ void scoreKernel(const Fixture* fixtures,Rating* ratings){
- const auto& f=fixtures[blockIdx.x];
- __shared__ unsigned char state[2][N],ring[W];
- __shared__ unsigned shift,emitted,errors,done;
- const unsigned lane=threadIdx.x;
- for(unsigned i=lane;i<N;i+=blockDim.x)state[0][i]=f.initial[i];
- if(lane==0){shift=f.start;emitted=0;errors=0;done=0;}
- __syncthreads();
- for(unsigned tick=1;tick<T;++tick){
-  auto* p=state[(tick-1)&1];auto* q=state[tick&1];
-  for(unsigned n=lane;n<N;n+=blockDim.x){const auto* l=f.links+3*n;q[n]=f.lut[27*n+p[l[0]]+3u*p[l[1]]+9u*p[l[2]]];}
-  __syncthreads();
-  if(lane==0&&q[f.control]!=2){
-   if(emitted>=f.start){
-    unsigned offset=emitted-f.start,slot=offset%W;
-    unsigned char miss=q[f.output]!=f.targets[emitted];
-    if(offset>=W)errors-=ring[slot];
-    ring[slot]=miss;errors+=miss;
-   }
-   ++emitted;
-   if(emitted==shift+W){
-    if(errors>GATE||shift>=f.limit){ratings[blockIdx.x]={errors,shift};done=1;}
-    else ++shift;
-   }
+// Persist exact trajectory and rolling score between short GPU launches.
+// Host and device share the grade/timeout transitions, not the recurrence.
+struct Progress {
+ unsigned char state[N],ring[W];
+ unsigned tick,shift,emitted,errors,done;
+ Rating result;
+};
+static Progress initialProgress(const Fixture& f){
+ Progress p{};std::memcpy(p.state,f.initial,N);p.shift=f.start;return p;
+}
+__host__ __device__ static void grade(Progress& p,const Fixture& f,const unsigned char* state){
+ if(state[f.control]!=2){
+  if(p.emitted>=f.start){
+   unsigned offset=p.emitted-f.start,slot=offset%W;
+   unsigned char miss=state[f.output]!=f.targets[p.emitted];
+   if(offset>=W)p.errors-=p.ring[slot];
+   p.ring[slot]=miss;p.errors+=miss;
   }
-  __syncthreads();
-  if(done)return;
+  ++p.emitted;
+  if(p.emitted==p.shift+W){
+   if(p.errors>GATE||p.shift>=f.limit){p.result={p.errors,p.shift};p.done=1;}
+   else ++p.shift;
+  }
  }
- if(lane==0)ratings[blockIdx.x]={INVALID,shift};
+ if(!p.done&&p.tick==T-1){p.result={INVALID,p.shift};p.done=1;}
+}
+constexpr unsigned MAX_SLICE=128;
+__global__ void scoreSlice(const Fixture* fixtures,Progress* progress,unsigned ticks){
+ const auto& f=fixtures[blockIdx.x];auto& p=progress[blockIdx.x];
+ if(p.done)return; // uniform before any synchronization
+ __shared__ unsigned char state[2][N];
+ const unsigned lane=threadIdx.x;
+ for(unsigned i=lane;i<N;i+=blockDim.x)state[0][i]=p.state[i];
+ __syncthreads();
+ unsigned parity=0;
+ for(unsigned step=0;step<ticks&&step<MAX_SLICE;++step){
+  auto* prev=state[parity];auto* next=state[parity^1];
+  for(unsigned n=lane;n<N;n+=blockDim.x){const auto* l=f.links+3*n;next[n]=f.lut[27*n+prev[l[0]]+3u*prev[l[1]]+9u*prev[l[2]]];}
+  __syncthreads();
+  if(lane==0){++p.tick;grade(p,f,next);}
+  __syncthreads();
+  parity^=1;
+  if(p.done)break;
+ }
+ for(unsigned i=lane;i<N;i+=blockDim.x)p.state[i]=state[parity][i];
+}
+
+// CPU emulation of launch/resume, with the same persisted fields and transitions.
+// This verifies the slice boundary logic without claiming to execute CUDA.
+static Rating slicedCpu(const Fixture& f,unsigned slice){
+ auto p=initialProgress(f);unsigned char next[N];
+ while(!p.done){
+  // Copy across the artificial launch boundary, as a persistence check.
+  Progress resumed=p;
+  for(unsigned step=0;step<slice&&!resumed.done;++step){
+   for(unsigned n=0;n<N;++n){const auto* l=f.links+3*n;next[n]=f.lut[27*n+resumed.state[l[0]]+3u*resumed.state[l[1]]+9u*resumed.state[l[2]]];}
+   ++resumed.tick;grade(resumed,f,next);std::memcpy(resumed.state,next,N);
+  }
+  p=resumed;
+ }
+ return p.result;
 }
 
 static std::vector<Fixture> makeFixtures(){
@@ -91,19 +120,39 @@ int main(int argc,char** argv){
   // Known fixtures independently verify exact timeout, window advancement and gate.
   if(!same(expected[1],{0,f[1].limit})||!same(expected[2],{INVALID,f[2].start})||!same(expected[4],{W,f[4].start})||!same(expected[6],{GATE,1}))throw std::runtime_error("CPU reference fixture failed");
   std::printf("CPU reference: %zu cases; known outcomes passed\n",expected.size());
-  if(argc>1&&std::string(argv[1])=="--cpu-only"){std::puts("GPU NOT TESTED");return 0;}
-  int count=0;check(cudaGetDeviceCount(&count));if(count<1)throw std::runtime_error("No CUDA device");
+  unsigned comparisons=0;
+  for(unsigned slice:{1u,31u,127u,128u}){
+   for(unsigned i=0;i<f.size();++i){
+    if(!same(expected[i],slicedCpu(f[i],slice)))throw std::runtime_error("CPU slice persistence mismatch");
+    ++comparisons;
+   }
+  }
+  std::printf("CPU SLICE MATCH %u/%u\n",comparisons,comparisons);
+  if(argc==1||(argc==2&&std::string(argv[1])=="--cpu-only")){std::puts("GPU NOT TESTED");return 0;}
+  if(argc!=2||std::string(argv[1])!="--gpu-test")throw std::runtime_error("Unknown argument");
+  int count=0;check(cudaGetDeviceCount(&count));if(count!=1)throw std::runtime_error("Exactly one CUDA device required");
   cudaDeviceProp prop{};check(cudaGetDeviceProperties(&prop,0));std::printf("Device: %s\n",prop.name);
-  Fixture* d=nullptr;Rating* r=nullptr;check(cudaMalloc(reinterpret_cast<void**>(&d),f.size()*sizeof(Fixture)));check(cudaMalloc(reinterpret_cast<void**>(&r),f.size()*sizeof(Rating)));
+  Fixture* d=nullptr;Progress* r=nullptr;check(cudaMalloc(reinterpret_cast<void**>(&d),f.size()*sizeof(Fixture)));check(cudaMalloc(reinterpret_cast<void**>(&r),f.size()*sizeof(Progress)));
   check(cudaMemcpy(d,f.data(),f.size()*sizeof(Fixture),cudaMemcpyHostToDevice));
-  std::vector<Rating> actual(f.size());
+  std::vector<Progress> initial,actual(f.size());
+  for(const auto& item:f)initial.push_back(initialProgress(item));
   for(unsigned block: {128u,256u}){
-   auto t=std::chrono::steady_clock::now();
-   scoreKernel<<<unsigned(f.size()),block>>>(d,r);check(cudaGetLastError());check(cudaDeviceSynchronize());
+   check(cudaMemcpy(r,initial.data(),initial.size()*sizeof(Progress),cudaMemcpyHostToDevice));
+   auto t=std::chrono::steady_clock::now();double maxLaunch=0;unsigned launches=0;
+   bool all=false;
+   for(unsigned i=0;i<(T-1+MAX_SLICE-1)/MAX_SLICE;++i){
+    auto before=std::chrono::steady_clock::now();
+    scoreSlice<<<unsigned(f.size()),block>>>(d,r,MAX_SLICE);check(cudaGetLastError());check(cudaDeviceSynchronize());
+    maxLaunch=std::max(maxLaunch,std::chrono::duration<double>(std::chrono::steady_clock::now()-before).count());++launches;
+    check(cudaMemcpy(actual.data(),r,actual.size()*sizeof(Progress),cudaMemcpyDeviceToHost));
+    all=std::all_of(actual.begin(),actual.end(),[](const Progress& p){return p.done!=0;});
+    if(all)break;
+    if(std::chrono::steady_clock::now()-t>std::chrono::seconds(60))throw std::runtime_error("GPU test exceeded host time budget");
+   }
+   if(!all)throw std::runtime_error("GPU test failed to complete within tick bound");
    auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
-   check(cudaMemcpy(actual.data(),r,actual.size()*sizeof(Rating),cudaMemcpyDeviceToHost));
-   for(unsigned i=0;i<actual.size();++i)if(!same(expected[i],actual[i])){std::printf("Mismatch case %u: CPU %u/%u GPU %u/%u\n",i,expected[i].error,expected[i].shift,actual[i].error,actual[i].shift);throw std::runtime_error("GPU rating mismatch");}
-   std::printf("GPU MATCH %zu/%zu block=%u elapsed_s=%.6f\n",actual.size(),actual.size(),block,elapsed);
+   for(unsigned i=0;i<actual.size();++i)if(!same(expected[i],actual[i].result)){std::printf("Mismatch case %u: CPU %u/%u GPU %u/%u\n",i,expected[i].error,expected[i].shift,actual[i].result.error,actual[i].result.shift);throw std::runtime_error("GPU rating mismatch");}
+   std::printf("GPU MATCH %zu/%zu block=%u launches=%u max_launch_wall_s=%.6f elapsed_s=%.6f\n",actual.size(),actual.size(),block,launches,maxLaunch,elapsed);
   }
   check(cudaFree(r));check(cudaFree(d));return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}

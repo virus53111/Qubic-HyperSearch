@@ -1,7 +1,9 @@
 # Offline CUDA correctness prototype
 
-First independent CUDA scorer for the BPP9000 recurrence, population 1024, frame width 8760, shift cap 168 and gate 3504. One thread block per candidate, shared double-buffered states and error ring. Only synthetic fixtures; no mining, protocol, wallet or network access. Independent replay CPU reference and explicit known-result tests. Includes timeout, end-window, shifted frame and exact-gate cases.
+Initial compile on GitHub (SM 86) and CPU reference check: 12/12 passed, https://github.com/virus53111/Qubic-HyperSearch/actions/runs/46166459889. No GPU execution.
 
-The CI builds for SM 86 (RTX 3060) and runs CPU fixture checks. The hosted runner has no GPU, so the GPU differential check is not executed there. A real Windows/GPU test and watchdog-aware short launches are required before integration. No mining acceleration measured. This correctness-first kernel is not tuned or intended to replace JetSki as-is.
+Second prototype: bounded launches of at most 128 recurrence ticks, persistent full network state, rolling error ring, emit counter and exact timeout. CPU emulator compares the resumable transition logic against independent replay at slice sizes 1, 31, 127 and 128 (48 comparisons). Device test uses two thread-block sizes and records maximum host-observed launch duration and total elapsed time. The 60-second host budget is checked between synchronous launches; it cannot guarantee recovery if a driver hangs.
 
-Local developer build (requires compatible CUDA toolkit and C++ compiler): nvcc -std=c++17 -O3 -arch=sm_86 offline_score.cu -o offline-score. Run with --cpu-only to avoid GPU work. Do not run full GPU test on user's PC until safe bounded launches and power/temperature supervision are in place.
+Synthetic data only. No pool access, wallet, live task, or mining. Running without arguments or with --cpu-only never launches GPU kernels. --gpu-test is a developer-only path; Windows packaging, power/temperature supervision and actual GPU verification remain prerequisites to user testing. Current desktop JetSki release stays unchanged.
+
+Compile: nvcc -std=c++17 -O3 -arch=sm_86 offline_score.cu -o offline-score. CI runs only the CPU checks, not GPU code.
