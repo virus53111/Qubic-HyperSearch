@@ -1,0 +1,20 @@
+name: Root capture transport contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/provider-root/transport/**
+      - .github/workflows/root-capture.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project research/provider-root/transport/RootCapture.csproj -c Release
