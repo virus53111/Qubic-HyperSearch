@@ -271,10 +271,10 @@ sealed class Dashboard:Form {
   busy=true;RefreshControls();state.Text="PoolPay • проверка";
   try{
    var report=await PoolProbe.Run(wallet.Text.Trim());
-   state.Text="PoolPay • задание получено";
+   state.Text="PoolPay • ответ получен";
    Append(report);
    Clipboard.SetText(report);
-   MessageBox.Show(this,"Задание получено. Диагностика скопирована: отправьте её в чат. Совместимость и выплаты ещё не подтверждены.","PoolPay");
+   MessageBox.Show(this,"Ответ и задание получены. Диагностика скопирована: отправьте её в чат. Совместимость и выплаты ещё не подтверждены.","PoolPay");
   }catch(Exception e){
    state.Text="PoolPay • нет задания";
    // Do not display remote error strings, wallet or raw packets.

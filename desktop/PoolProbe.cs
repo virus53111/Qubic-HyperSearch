@@ -34,20 +34,35 @@ internal static class PoolProbe {
   if(!Digest.IsMatch(s))throw new InvalidDataException("Неверный хеш: "+key);
   return s.ToLowerInvariant();
  }
+ // Observation only: do not infer a negotiated version or compatibility.
+ // Report every known field independently so one missing field cannot hide the rest.
+ static string Num(JsonElement x,string key){
+  if(!x.TryGetProperty(key,out var v))return "absent";
+  return v.ValueKind==JsonValueKind.Number&&v.TryGetUInt32(out uint n)?n.ToString(System.Globalization.CultureInfo.InvariantCulture):"invalid("+v.ValueKind+")";
+ }
+ static string Hash(JsonElement x,string key){
+  if(!x.TryGetProperty(key,out var v))return "absent";
+  return v.ValueKind==JsonValueKind.String&&v.GetString() is string s&&Digest.IsMatch(s)?s.ToLowerInvariant():"invalid("+v.ValueKind+")";
+ }
+ static string Shape(JsonElement x,string key){
+  if(!x.TryGetProperty(key,out var v))return "absent";
+  if(v.ValueKind==JsonValueKind.String)return "string_length="+v.GetString()!.Length;
+  if(v.ValueKind==JsonValueKind.Array)return "array_length="+v.GetArrayLength();
+  return v.ValueKind.ToString();
+ }
  static string Inspect(JsonElement ack,JsonElement j){
   if(U(ack,"id",1,7)!=1||!ack.TryGetProperty("result",out var a)||a.ValueKind!=JsonValueKind.True)
    throw new InvalidDataException("Пул не подтвердил подписку.");
-  U(ack,"protocolVersion",2,2);
   if(U(j,"id",1,7)!=7)throw new InvalidDataException("Нет задания.");
-  S(j,"jobId",256);
-  if(!Identity.IsMatch(S(j,"computorId",60)))throw new InvalidDataException("Некорректный computor ID.");
-  U(j,"depth",0,0);U(j,"parentTick",0,0);U(j,"parentSolutionIndexInTick",uint.MaxValue,uint.MaxValue);
-  if(!j.TryGetProperty("parentAnnHex",out var ann)||ann.ValueKind!=JsonValueKind.Null)throw new InvalidDataException("Не root-задание.");
-  uint anchor=U(j,"anchorTick",1,uint.MaxValue),threshold=U(j,"threshold",1,8760);
-  string seed=H(j,"seed"),digest=H(j,"anchorDigest"),hash=H(ack,"dataHash");
-  string topology=ack.TryGetProperty("topologyHash",out _)?H(ack,"topologyHash"):"absent";
-  string fields=string.Join(",",new[]{"epoch","shiftLimit","parentShift","parentRating","freshnessWindow","targets","targetsHex","dataHash"}.Where(k=>j.TryGetProperty(k,out _)));
-  return $"POOL JOB RECEIVED protocol=2 root=1 anchor={anchor} pool_threshold={threshold}\nseed={seed}\nanchor_digest={digest}\nfirst_frame_hash={hash}\ntopology_hash={topology}\nextra_fields={fields}\nCompatibility: UNVERIFIED; submitted=0; accepted=0; paid=0";
+  var lines=new List<string>{"POOL JOB RECEIVED; requested_protocol=2; response_protocol="+Num(ack,"protocolVersion"),
+   "ack_data_hash="+Hash(ack,"dataHash"),"ack_topology_hash="+Hash(ack,"topologyHash"),
+   "seed="+Hash(j,"seed"),"anchor_digest="+Hash(j,"anchorDigest"),"job_data_hash="+Hash(j,"dataHash"),
+   "job_id="+Shape(j,"jobId"),"computor_id="+Shape(j,"computorId"),
+   "parent_ann="+Shape(j,"parentAnnHex"),"targets="+Shape(j,"targets"),"targets_hex="+Shape(j,"targetsHex")};
+  foreach(var k in new[]{"anchorTick","threshold","epoch","shiftLimit","depth","parentTick","parentSolutionIndexInTick","parentScore","parentShift","freshnessWindow","protocolVersion"})
+   lines.Add(k+"="+Num(j,k));
+  lines.Add("Compatibility: UNVERIFIED; submitted=0; accepted=0; paid=0");
+  return string.Join("\n",lines);
  }
  internal static async Task<string> Run(string wallet){
   if(!Identity.IsMatch(wallet)||wallet.All(c=>c=='A'))throw new InvalidDataException("Введите публичный адрес Qubic.");
@@ -90,7 +105,8 @@ internal static class PoolProbe {
   var report=Inspect(a,j);
   if(!report.Contains("UNVERIFIED; submitted=0")||report.Contains(identity))return false;
   try{Decode("{\"id\":1,\"id\":7}");return false;}catch(InvalidDataException){}
-  try{Inspect(Decode("{\"id\":1,\"result\":true,\"protocolVersion\":3}"),j);return false;}catch(InvalidDataException){}
+  if(!Inspect(Decode("{\"id\":1,\"result\":true,\"protocolVersion\":3}"),j).Contains("response_protocol=3"))return false;
+  if(!Inspect(Decode("{\"id\":1,\"result\":true}"),j).Contains("response_protocol=absent"))return false;
   return true;
  }
 }
