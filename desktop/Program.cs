@@ -141,10 +141,10 @@ sealed class Dashboard:Form {
   string output=researchOut==null?"":await researchOut;
   string error=researchErr==null?"":await researchErr;
   if(token!=generation||miner!=p)return;
-  bool passed=code==0&&output.Contains("GPU MATCH 12/12 block=128",StringComparison.Ordinal)&&output.Contains("GPU MATCH 12/12 block=256",StringComparison.Ordinal);
+  bool passed=code==0&&output.Contains("GPU MATCH 12/12 block=128",StringComparison.Ordinal)&&output.Contains("GPU MATCH 12/12 block=256",StringComparison.Ordinal)&&output.Contains("DENSE MATCH TOTAL 864/864",StringComparison.Ordinal);
   string report="HyperSearch "+Ver+" offline CUDA test"+Environment.NewLine+output+Environment.NewLine+error+Environment.NewLine+stats.Summary()+Environment.NewLine+"Exit: "+code+"; passed: "+passed;
   try{var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+ "-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,report);}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}
-  Append(report);Stop(passed?"CUDA • 24/24 совпали":"CUDA • тест не пройден");shares.Text=passed?"24/24 тестов":"Ошибка теста";
+  Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?"888/888 тестов":"Ошибка теста";
  }
  async Task LaunchJetSki(bool timedTest=false){
   if(busy||miner!=null)return;

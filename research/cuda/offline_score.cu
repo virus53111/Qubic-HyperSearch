@@ -82,6 +82,42 @@ __global__ void scoreSlice(const Fixture* fixtures,Progress* progress,unsigned t
  for(unsigned i=lane;i<N;i+=blockDim.x)p.state[i]=state[parity][i];
 }
 
+// A 27-entry ternary LUT occupies 54 bits. Load per-neuron wiring and packed
+// LUT once per slice, then extract the next trit with a shift and mask.
+struct PackedNeuron {unsigned a,b,c;unsigned long long lut;};
+static std::vector<PackedNeuron> pack(const std::vector<Fixture>& f){
+ std::vector<PackedNeuron> p(f.size()*N);
+ for(unsigned i=0;i<f.size();++i)for(unsigned n=0;n<N;++n){
+  auto& v=p[i*N+n];const auto* l=f[i].links+3*n;v.a=l[0];v.b=l[1];v.c=l[2];v.lut=0;
+  for(unsigned j=0;j<27;++j)v.lut|=static_cast<unsigned long long>(f[i].lut[27*n+j])<<(2*j);
+  for(unsigned j=0;j<27;++j)if(((v.lut>>(2*j))&3u)!=f[i].lut[27*n+j])throw std::runtime_error("LUT packing mismatch");
+ }
+ return p;
+}
+template<unsigned Block>
+__global__ void packedSlice(const Fixture* fixtures,const PackedNeuron* packed,Progress* progress,unsigned ticks){
+ const auto& f=fixtures[blockIdx.x];auto& p=progress[blockIdx.x];
+ if(p.done)return;
+ __shared__ unsigned char state[2][N];
+ const unsigned lane=threadIdx.x;
+ PackedNeuron v[N/Block];
+ #pragma unroll
+ for(unsigned j=0;j<N/Block;++j){unsigned n=lane+j*Block;v[j]=packed[blockIdx.x*N+n];state[0][n]=p.state[n];}
+ __syncthreads();
+ unsigned parity=0;
+ for(unsigned step=0;step<ticks&&step<MAX_SLICE;++step){
+  auto* prev=state[parity];auto* next=state[parity^1];
+  #pragma unroll
+  for(unsigned j=0;j<N/Block;++j){auto a=v[j];unsigned idx=prev[a.a]+3u*prev[a.b]+9u*prev[a.c];next[lane+j*Block]=static_cast<unsigned char>((a.lut>>(2*idx))&3u);}
+  __syncthreads();
+  if(lane==0){++p.tick;grade(p,f,next);}
+  __syncthreads();
+  parity^=1;
+  if(p.done)break;
+ }
+ for(unsigned i=lane;i<N;i+=Block)p.state[i]=state[parity][i];
+}
+
 // CPU emulation of launch/resume, with the same persisted fields and transitions.
 // This verifies the slice boundary logic without claiming to execute CUDA.
 static Rating slicedCpu(const Fixture& f,unsigned slice){
@@ -114,6 +150,62 @@ static std::vector<Fixture> makeFixtures(){
  }
  return v;
 }
+// Separate dense random suite: distinct candidates, no engineered constant LUTs.
+static std::vector<Fixture> denseFixtures(){
+ std::mt19937 rng(392681);std::vector<Fixture> v(96);
+ for(auto& f:v){
+  for(auto& x:f.links)x=rng()%N;
+  for(auto& x:f.lut)x=rng()%3;
+  for(auto& x:f.initial)x=rng()%3;
+  for(auto& x:f.targets)x=rng()%2;
+  f.control=rng()%N;f.output=(f.control+1+rng()%(N-1))%N;
+  f.start=rng()%(S+1);f.limit=std::min(S,f.start+3);
+ }
+ return v;
+}
+static void compareDense(){
+ auto f=denseFixtures();auto packed=pack(f);
+ std::vector<Rating> expected;auto cpuStart=std::chrono::steady_clock::now();
+ for(const auto& item:f)expected.push_back(reference(item));
+ double cpu=std::chrono::duration<double>(std::chrono::steady_clock::now()-cpuStart).count();
+ std::printf("DENSE CPU %zu cases reference_s=%.6f\n",f.size(),cpu);
+ Fixture* d=nullptr;Progress* r=nullptr;PackedNeuron* p=nullptr;
+ check(cudaMalloc(reinterpret_cast<void**>(&d),f.size()*sizeof(Fixture)));
+ check(cudaMalloc(reinterpret_cast<void**>(&r),f.size()*sizeof(Progress)));
+ check(cudaMalloc(reinterpret_cast<void**>(&p),packed.size()*sizeof(PackedNeuron)));
+ check(cudaMemcpy(d,f.data(),f.size()*sizeof(Fixture),cudaMemcpyHostToDevice));
+ check(cudaMemcpy(p,packed.data(),packed.size()*sizeof(PackedNeuron),cudaMemcpyHostToDevice));
+ std::vector<Progress> initial,actual(f.size());
+ for(const auto& item:f)initial.push_back(initialProgress(item));
+ std::vector<double> times[3];const char* names[]={"baseline256","packed128","packed256"};
+ for(unsigned round=0;round<3;++round)for(unsigned order=0;order<3;++order){
+  unsigned mode=(round+order)%3;
+  check(cudaMemcpy(r,initial.data(),initial.size()*sizeof(Progress),cudaMemcpyHostToDevice));
+  auto t=std::chrono::steady_clock::now();double maxLaunch=0;bool all=false;
+  for(unsigned i=0;i<(T-1+MAX_SLICE-1)/MAX_SLICE;++i){
+   auto before=std::chrono::steady_clock::now();
+   unsigned blocks=static_cast<unsigned>(f.size());
+   if(mode==0)scoreSlice<<<blocks,256>>>(d,r,MAX_SLICE);
+   else if(mode==1)packedSlice<128><<<blocks,128>>>(d,p,r,MAX_SLICE);
+   else packedSlice<256><<<blocks,256>>>(d,p,r,MAX_SLICE);
+   check(cudaGetLastError());check(cudaDeviceSynchronize());
+   maxLaunch=std::max(maxLaunch,std::chrono::duration<double>(std::chrono::steady_clock::now()-before).count());
+   check(cudaMemcpy(actual.data(),r,actual.size()*sizeof(Progress),cudaMemcpyDeviceToHost));
+   all=std::all_of(actual.begin(),actual.end(),[](const Progress& q){return q.done!=0;});
+   if(all)break;
+   if(std::chrono::steady_clock::now()-t>std::chrono::seconds(10))throw std::runtime_error("Dense run exceeded time budget");
+  }
+  if(!all)throw std::runtime_error("Dense tick bound exceeded");
+  auto elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+  for(unsigned i=0;i<actual.size();++i)if(!same(expected[i],actual[i].result))throw std::runtime_error("Dense GPU score mismatch");
+  times[mode].push_back(elapsed);
+  std::printf("DENSE MATCH %zu/%zu %s round=%u elapsed_s=%.6f max_launch_wall_s=%.6f\n",actual.size(),actual.size(),names[mode],round+1,elapsed,maxLaunch);
+ }
+ for(auto& a:times)std::sort(a.begin(),a.end());
+ std::printf("DENSE MEDIAN baseline256=%.6f packed128=%.6f packed256=%.6f speedup128=%.4f speedup256=%.4f\n",times[0][1],times[1][1],times[2][1],times[0][1]/times[1][1],times[0][1]/times[2][1]);
+ std::puts("DENSE MATCH TOTAL 864/864");
+ check(cudaFree(p));check(cudaFree(r));check(cudaFree(d));
+}
 int main(int argc,char** argv){
  try{
   auto f=makeFixtures();std::vector<Rating> expected;for(const auto& x:f)expected.push_back(reference(x));
@@ -128,6 +220,7 @@ int main(int argc,char** argv){
    }
   }
   std::printf("CPU SLICE MATCH %u/%u\n",comparisons,comparisons);
+  pack(f);pack(denseFixtures());std::puts("CPU LUT PACK CHECK passed");
   if(argc==1||(argc==2&&std::string(argv[1])=="--cpu-only")){std::puts("GPU NOT TESTED");return 0;}
   if(argc!=2||std::string(argv[1])!="--gpu-test")throw std::runtime_error("Unknown argument");
   int count=0;check(cudaGetDeviceCount(&count));if(count!=1)throw std::runtime_error("Exactly one CUDA device required");
@@ -154,6 +247,6 @@ int main(int argc,char** argv){
    for(unsigned i=0;i<actual.size();++i)if(!same(expected[i],actual[i].result)){std::printf("Mismatch case %u: CPU %u/%u GPU %u/%u\n",i,expected[i].error,expected[i].shift,actual[i].result.error,actual[i].result.shift);throw std::runtime_error("GPU rating mismatch");}
    std::printf("GPU MATCH %zu/%zu block=%u launches=%u max_launch_wall_s=%.6f elapsed_s=%.6f\n",actual.size(),actual.size(),block,launches,maxLaunch,elapsed);
   }
-  check(cudaFree(r));check(cudaFree(d));return 0;
+  check(cudaFree(r));check(cudaFree(d));compareDense();return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }
