@@ -1,0 +1,24 @@
+name: Verify observed PoolPay root context (read only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/provider-root/**
+      - .github/workflows/provider-root.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install pycryptodome==3.23.0
+      - run: python research/provider-root/verify.py --self-test
+      - run: python research/provider-root/verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: observed-root-context
+          path: observed-root-context.json
+          if-no-files-found: error

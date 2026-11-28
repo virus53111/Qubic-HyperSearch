@@ -1,0 +1,20 @@
+{
+  "requested_protocol": 2,
+  "response_protocol": 3,
+  "ack": {
+    "dataHash": "a7802a2c9930eb6ef287f9c06fa19d7d5c5f2ab8c13758e76c80b31595285bf4",
+    "topologyHash": "1dcc19941bb525e8a81fbdac612d3da92aba06e8753afb2974bcbea6a686d5da"
+  },
+  "job": {
+    "seed": "072b1303b1261f6df2a7e5f17a27d0099aa50939704ce4659fb5b18ca78106d1",
+    "anchorDigest": "6f2e5cc31efe02dcd5b80dfdf6c5f2a3d83f33757ea2864c17d161d60097ae02",
+    "anchorTick": 92412987,
+    "threshold": 4350,
+    "depth": 1,
+    "parentTick": 0,
+    "parentSolutionIndexInTick": 4294967295,
+    "parentScore": 4294967295,
+    "parentAnnHex": null
+  },
+  "redacted": true
+}
