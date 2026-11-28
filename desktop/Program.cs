@@ -112,10 +112,12 @@ sealed class Dashboard:Form {
  async Task LaunchCudaTest(){
   if(busy||miner!=null)return;
   if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Выберите только NVIDIA CUDA.");return;}
-  if(MessageBox.Show(this,"Автономный тест собственного ядра на искусственных задачах, не майнинг. Проверка температуры, мощности и точности. Продолжить?","Эксперимент CUDA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  if(MessageBox.Show(this,"Сравнение полного поиска CPU и двух CUDA-алгоритмов на сохранённых данных QUBIC. До 6 минут, не майнинг. Проверка температуры, мощности и точности. Продолжить?","Эксперимент CUDA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   busy=true;RefreshControls();state.Text="CUDA • подготовка";
   try{
-   var exe=Path.Combine(AppContext.BaseDirectory,"HyperSearchCudaTest.exe");
+   var exe=Path.Combine(AppContext.BaseDirectory,"HyperSearchFullWalk.exe");
+   var fixture=Path.Combine(AppContext.BaseDirectory,"full-walk.bin");
+   if(!File.Exists(fixture))throw new Exception("Отсутствует проверенное задание QUBIC.");
    if(!File.Exists(exe))throw new Exception("Компонент CUDA отсутствует. Обновите программу.");
    var m=await GpuSafety.Read();
    if(m.Temp>60)throw new Exception("Дождитесь охлаждения GPU до 60°C.");
@@ -125,14 +127,15 @@ sealed class Dashboard:Form {
    }
    if(m.Temp>60||!GpuSafety.SafeLimit(m.Limit))throw new Exception("Безопасные условия не подтверждены.");
    var psi=new ProcessStartInfo(exe){WorkingDirectory=AppContext.BaseDirectory,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-   psi.ArgumentList.Add("--gpu-test");
+   psi.ArgumentList.Add("--gpu-suite");psi.ArgumentList.Add(fixture);
    job=CreateKillJob();var p=new Process{StartInfo=psi};
    try{if(!p.Start())throw new Exception("CUDA тест не запущен.");miner=p;}catch{p.Dispose();throw;}
    if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить процесс CUDA.");
-   researchActive=true;jetActive=false;started=DateTime.UtcNow;missedTelemetry=0;testDeadline=Environment.TickCount64+180000;stats.Reset(started);
+   researchActive=true;jetActive=false;started=DateTime.UtcNow;missedTelemetry=0;testDeadline=Environment.TickCount64+360000;stats.Reset(started);
    researchOut=p.StandardOutput.ReadToEndAsync();researchErr=p.StandardError.ReadToEndAsync();
+   var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-full-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,"HyperSearch "+Ver+" full walk started; awaiting completion."+Environment.NewLine);
    rate.Text="Тест";shares.Text="Не майнинг";average.Text="—";energy.Text="—";efficiency.Text="—";state.Text="CUDA • проверка";
-   Append("Автономный тест CUDA запущен. Стоп при 70°C, потере безопасного лимита или через 180 с. Не приносит монеты.");
+   Append("Полный тест CUDA запущен. CPU + два GPU варианта, до 360 с. Стоп при 70°C или потере безопасного лимита. Не приносит монеты.");
   }catch(Exception e){Stop("CUDA • запуск отменён");Append(e.Message);MessageBox.Show(this,e.Message);}
   finally{busy=false;RefreshControls();}
  }
@@ -141,10 +144,10 @@ sealed class Dashboard:Form {
   string output=researchOut==null?"":await researchOut;
   string error=researchErr==null?"":await researchErr;
   if(token!=generation||miner!=p)return;
-  bool passed=code==0&&output.Contains("GPU MATCH 12/12 block=128",StringComparison.Ordinal)&&output.Contains("GPU MATCH 12/12 block=256",StringComparison.Ordinal)&&output.Contains("DENSE MATCH TOTAL 864/864",StringComparison.Ordinal);
+  bool passed=code==0&&output.Contains("FULL CPU MATCH 3/3",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--gpu-replay",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--packed256",StringComparison.Ordinal)&&output.Contains("FULL SUITE MATCH 9/9",StringComparison.Ordinal);
   string report="HyperSearch "+Ver+" offline CUDA test"+Environment.NewLine+output+Environment.NewLine+error+Environment.NewLine+stats.Summary()+Environment.NewLine+"Exit: "+code+"; passed: "+passed;
   try{var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+ "-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,report);}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}
-  Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?"888/888 тестов":"Ошибка теста";
+  Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?"9/9 циклов":"Ошибка теста";
  }
  async Task LaunchJetSki(bool timedTest=false){
   if(busy||miner!=null)return;
@@ -293,8 +296,9 @@ sealed class Dashboard:Form {
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
- void Stop(string reason){testDeadline=0;++generation;var p=miner;miner=null;jetActive=false;researchActive=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
+ void Stop(string reason){testDeadline=0;++generation;var p=miner;var wasResearch=researchActive;var ro=researchOut;var re=researchErr;miner=null;jetActive=false;researchActive=false;researchOut=researchErr=null;if(p!=null){WriteDiagnostic(reason);WriteDiagnostic(stats.Summary());Append(reason);Append(stats.Summary());}EndSession();
   if(p!=null){try{if(!p.HasExited)p.Kill(true);}catch{}}if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}if(p!=null){try{p.WaitForExit(3000);}catch{}p.Dispose();}
+  if(wasResearch&&lastDiagnosticFile!=null&&!reason.StartsWith("CUDA • тест",StringComparison.Ordinal)){try{File.AppendAllText(lastDiagnosticFile,reason+Environment.NewLine+(ro?.IsCompletedSuccessfully==true?ro.Result:"Incomplete stdout")+Environment.NewLine+(re?.IsCompletedSuccessfully==true?re.Result:"Incomplete stderr")+Environment.NewLine+stats.Summary());}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}}
   state.Text=reason;rate.Text="—";stats.BreakPower();RefreshControls();Profit();Save();}
  async Task Poll(){
   if(polling||closing)return;polling=true;

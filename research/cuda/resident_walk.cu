@@ -84,11 +84,24 @@ public:
  DeviceBuffer(const DeviceBuffer&)=delete;DeviceBuffer& operator=(const DeviceBuffer&)=delete;
  X* get()const{return ptr;}
 };
-int main(int argc,char** argv){
- try{
-  if(argc!=3)throw std::runtime_error("Usage: resident-walk --gpu-replay|--packed128|--packed256 fixture.bin");
-  std::string mode=argv[1];if(mode!="--gpu-replay"&&mode!="--packed128"&&mode!="--packed256")throw std::runtime_error("unknown mode");
-  auto c=walk_fixture::load(argv[2]);constexpr unsigned count=walk_fixture::Count;
+
+static double cpuReplay(const std::vector<walk_fixture::Case>& c){
+ auto start=std::chrono::steady_clock::now();
+ for(const auto& item:c){
+  auto v=init(item);
+  while(!v.control.finished){
+   auto r=reference(v.f);
+   resident::complete(v.control,v.f.links,item,{r.error,r.shift});
+   v.f.start=v.control.start;
+   if(std::chrono::steady_clock::now()-start>std::chrono::seconds(100))throw std::runtime_error("CPU replay deadline");
+  }
+  resident::verify(v.control,v.f.links,item);
+ }
+ double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+ std::cout<<"FULL CPU MATCH 3/3 seconds="<<seconds<<std::endl;return seconds;
+}
+static double gpuReplay(const std::vector<walk_fixture::Case>& c,const std::string& mode){
+  constexpr unsigned count=walk_fixture::Count;
   int devices=0;check(cudaGetDeviceCount(&devices));if(devices!=1)throw std::runtime_error("exactly one GPU required");
   std::vector<ResidentWalk> v;for(auto& x:c)v.push_back(init(x));
   DeviceBuffer<ResidentWalk> d(count);DeviceBuffer<walk_fixture::Case> cases(count);DeviceBuffer<unsigned> flags(count);
@@ -106,13 +119,28 @@ int main(int argc,char** argv){
    if(launches%16==0||launches==maxLaunches){
     check(cudaMemcpy(finished,flags.get(),sizeof(finished),cudaMemcpyDeviceToHost));
     all=std::all_of(finished,finished+count,[](unsigned x){return x!=0;});if(all)break;
-    if(std::chrono::steady_clock::now()-start>std::chrono::seconds(240))throw std::runtime_error("resident walk host deadline");
+    if(std::chrono::steady_clock::now()-start>std::chrono::seconds(100))throw std::runtime_error("resident walk host deadline");
    }
   }
   if(!all)throw std::runtime_error("resident walk launch bound exceeded");
   check(cudaMemcpy(v.data(),d.get(),count*sizeof(ResidentWalk),cudaMemcpyDeviceToHost));
   for(unsigned i=0;i<count;++i)resident::verify(v[i].control,v[i].f.links,c[i]);
-  std::cout<<"RESIDENT GPU MATCH 3/3 mode="<<mode<<" seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" launches="<<launches<<std::endl;
+  double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+  std::cout<<"RESIDENT GPU MATCH 3/3 mode="<<mode<<" seconds="<<seconds<<" launches="<<launches<<std::endl;return seconds;
+
+}
+int main(int argc,char** argv){
+ try{
+  if(argc!=3)throw std::runtime_error("Usage: resident-walk --cpu-replay|--gpu-suite|--gpu-replay|--packed128|--packed256 fixture.bin");
+  std::string mode=argv[1];auto c=walk_fixture::load(argv[2]);
+  if(mode=="--cpu-replay"){cpuReplay(c);return 0;}
+  if(mode=="--gpu-suite"){
+   auto cpu=cpuReplay(c);
+   auto base=gpuReplay(c,"--gpu-replay");
+   auto p=gpuReplay(c,"--packed256");
+   std::cout<<"FULL SUITE MATCH 9/9 CPU_s="<<cpu<<" GPU_baseline_s="<<base<<" GPU_packed_s="<<p<<" GPU_over_CPU="<<cpu/std::min(base,p)<<" packed_over_baseline="<<base/p<<std::endl;
+  }else if(mode=="--gpu-replay"||mode=="--packed128"||mode=="--packed256"){gpuReplay(c,mode);}
+  else throw std::runtime_error("unknown mode");
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
 }

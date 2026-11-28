@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76
@@ -25,6 +26,12 @@ jobs:
           cuda: "12.9.0"
           method: network
           sub-packages: '["nvcc","cudart"]'
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-task-replay
+          run-id: 46168965545
+          github-token: ${{ github.token }}
+          path: live-fixture
       - name: Compile standalone CUDA test
         shell: pwsh
         run: |
@@ -35,15 +42,20 @@ jobs:
           $nvcc = Join-Path $env:CUDA_PATH 'bin\nvcc.exe'
           if (!(Test-Path $nvcc)) { throw 'CUDA compiler missing' }
           New-Item -ItemType Directory -Force native | Out-Null
-          @("@echo off", "call `"$envScript`" || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/offline_score.cu -o native/HyperSearchCudaTest.exe", "exit /b %errorlevel%") | Set-Content compile-cuda.cmd -Encoding ascii
+          @("@echo off", "call `"$envScript`" || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/offline_score.cu -o native/HyperSearchCudaTest.exe || exit /b 1", "`"$nvcc`" -std=c++17 -O3 -arch=sm_86 -cudart static -Xcompiler /MT research/cuda/resident_walk.cu -o native/HyperSearchFullWalk.exe", "exit /b %errorlevel%") | Set-Content compile-cuda.cmd -Encoding ascii
           cmd /c compile-cuda.cmd
           if ($LASTEXITCODE -ne 0) { throw 'CUDA build failed' }
           & ./native/HyperSearchCudaTest.exe --cpu-only
           if ($LASTEXITCODE -ne 0) { throw 'CUDA CPU fixture check failed' }
+          $fixtures = @(Get-ChildItem live-fixture -Recurse -File -Filter full-walk.bin)
+          if ($fixtures.Count -ne 1) { throw 'Expected exactly one validated fixture' }
+          Copy-Item $fixtures[0].FullName native/full-walk.bin
+          & ./native/HyperSearchFullWalk.exe --cpu-replay native/full-walk.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Full CPU replay fixture failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: native-cuda-windows
-          path: native/HyperSearchCudaTest.exe
+          path: native/*
           if-no-files-found: error
   package:
     needs: cuda-build
@@ -108,6 +120,9 @@ jobs:
           if (!(Test-Path $native)) { throw 'Installed CUDA component missing' }
           & $native --cpu-only
           if ($LASTEXITCODE -ne 0) { throw 'Installed CUDA CPU fixture check failed' }
+          $full = Join-Path $target 'HyperSearchFullWalk.exe'
+          $fixture = Join-Path $target 'full-walk.bin'
+          if (!(Test-Path $full) -or !(Test-Path $fixture)) { throw 'Installed full walk missing' }
           $expected = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $actual = (Get-Item (Join-Path $target 'QubicHyperSearch.exe')).VersionInfo.ProductVersion
           if (!$actual.StartsWith($expected)) { throw "Unexpected installed version: $actual" }
@@ -123,5 +138,5 @@ jobs:
         run: |
           $version = ([xml](Get-Content desktop/HyperSearch.csproj -Raw)).Project.PropertyGroup.Version
           $tag = "v$version-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. JetSki baseline and separate offline CUDA diagnostic; real mining acceleration not proven. Installer is unsigned. Install over existing version to preserve settings." --latest
+          gh release create $tag dist/QubicHyperSearch-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Qubic HyperSearch $tag" --notes "Windows x64. JetSki baseline and full 1000-step CPU/GPU live-target replay diagnostic; actual mining acceleration not proven. Installer is unsigned. Install over existing version to preserve settings." --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
