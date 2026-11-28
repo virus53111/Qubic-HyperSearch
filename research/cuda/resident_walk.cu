@@ -14,7 +14,7 @@ struct ResidentWalk{
 
 // At most MAX_SLICE ticks per launch; transition to the next mutation only
 // after a finished score. All recurrence state stays on the GPU between launches.
-template<bool Packed,unsigned Block>
+template<bool Packed,unsigned Block,unsigned SliceTicks=MAX_SLICE,bool Bounded=false>
 __global__ void residentSlice(ResidentWalk* all,const walk_fixture::Case* cases,unsigned* done){
  auto& v=all[blockIdx.x];const auto& c=cases[blockIdx.x];
  if(v.control.finished)return;
@@ -32,7 +32,7 @@ __global__ void residentSlice(ResidentWalk* all,const walk_fixture::Case* cases,
  }
  __syncthreads();
  unsigned parity=0;
- for(unsigned step=0;step<MAX_SLICE;++step){
+ for(unsigned step=0;step<SliceTicks;++step){
   auto* prev=state[parity];auto* next=state[parity^1];
   #pragma unroll
   for(unsigned j=0;j<N/Block;++j){
@@ -46,7 +46,22 @@ __global__ void residentSlice(ResidentWalk* all,const walk_fixture::Case* cases,
    }
   }
   __syncthreads();
-  if(lane==0){++p.tick;grade(p,f,next);}
+  if(lane==0){
+   ++p.tick;grade(p,f,next);
+   if constexpr(Bounded){
+    // During exploit only, partial first-window error is monotone. If
+    // it exceeds the current rating AND the advance gate, the trial
+    // can neither match current nor move to a later shift. At the final
+    // allowed shift only the current rating is relevant. This sentinel
+    // is internal to rollback, never exported as a consensus score.
+    if(!p.done&&v.control.initialized&&v.control.step>=c.K&&
+       v.control.current.error!=INVALID&&f.start==v.control.current.shift&&p.shift==f.start){
+     unsigned bound=f.start==f.limit?v.control.current.error:
+        (v.control.current.error>GATE?v.control.current.error:GATE);
+     if(p.errors>bound){p.result={INVALID,p.shift};p.done=1;}
+    }
+   }
+  }
   __syncthreads();
   parity^=1;
   if(p.done)break;

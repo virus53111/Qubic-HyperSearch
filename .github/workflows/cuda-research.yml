@@ -22,5 +22,6 @@ jobs:
           nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/offline_score.cu -o /tmp/offline-score
           nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/full_walk.cu -o /tmp/full-walk
           nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/resident_walk.cu -o /tmp/resident-walk
+          nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/resident_batch.cu -o /tmp/resident-batch
       - name: Run CPU reference fixtures only
         run: /tmp/offline-score --cpu-only
