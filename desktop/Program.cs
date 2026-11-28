@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace HyperSearch;
 static class Program {
  [STAThread] static void Main(string[] args) {
-  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()?0:1; return; }
+  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()&&GpuSafety.SelfTest()&&JetSkiFallback.SelfTest()&&SessionStats.SelfTest()&&EfficiencyView.SelfTest()?0:1; return; }
   ApplicationConfiguration.Initialize();
   using var mutex = new Mutex(true,"Local\\QubicHyperSearch",out bool first);
   if(!first){MessageBox.Show("HyperSearch уже открыт.");return;}
@@ -33,6 +33,8 @@ sealed class Dashboard:Form {
  readonly NumericUpDown threads=new(),tariff=new(),extra=new(),gross=new();
  readonly Label state=new(),rate=new(),shares=new(),telemetry=new(),net=new(),balance=new(),uptime=new(),average=new(),energy=new(),efficiency=new();
  readonly SessionStats stats=new();
+ readonly Label activeEngine=new(),computeGain=new(),paidGain=new();
+ EfficiencyView.CudaResult? lastCuda;
  readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new(),jet=new(),benchmark=new(),cudaTest=new();
  bool researchActive; Task<string>? researchOut,researchErr;
  long testDeadline;
@@ -44,15 +46,16 @@ sealed class Dashboard:Form {
  static Dashboard(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("QubicHyperSearch/"+Ver);}
  public Dashboard(){
   Directory.CreateDirectory(Root); Text="Qubic HyperSearch  •  v"+Ver; BackColor=Bg; ForeColor=Ink; Font=new Font("Segoe UI",10);
-  Size=new Size(1190,850); MinimumSize=new Size(1000,760); StartPosition=FormStartPosition.CenterScreen;
+  Size=new Size(1190,900); MinimumSize=new Size(1000,800); StartPosition=FormStartPosition.CenterScreen;
   var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(20)};
-  foreach(var h in new[]{58,246,158,112}) main.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+  foreach(var h in new[]{58,304,158,112}) main.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
   main.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(main);
   var title=Row(); title.Controls.Add(new Label{Text="QUBIC / HYPERSEARCH",Font=new Font("Segoe UI",22,FontStyle.Bold),ForeColor=Accent,AutoSize=true});state.Text="Остановлен";state.AutoSize=true;state.ForeColor=Muted;state.Margin=new Padding(20,12,0,0);title.Controls.Add(state);main.Controls.Add(title);
-  var cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=3,Margin=new Padding(0,0,0,10)};
-  for(int i=0;i<3;i++)cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33.33f));for(int i=0;i<3;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,33.33f));
-  cards.Controls.Add(Card("СКОРОСТЬ • it/s",rate),0,0);cards.Controls.Add(Card("РЕШЕНИЯ • SHARES",shares),1,0);cards.Controls.Add(Card("ВИДЕОКАРТА • °C / Вт / %",telemetry),2,0);
-  cards.Controls.Add(Card("БАЛАНС КОШЕЛЬКА • QU",balance),0,1);cards.Controls.Add(Card("ПРИБЫЛЬ • ОЦЕНКА €/ДЕНЬ",net),1,1);cards.Controls.Add(Card("ВРЕМЯ СЕАНСА",uptime),2,1);cards.Controls.Add(Card("СРЕДНЯЯ СКОРОСТЬ • ДВИЖОК",average),0,2);cards.Controls.Add(Card("ЭНЕРГИЯ GPU • кВт·ч / €",energy),1,2);cards.Controls.Add(Card("SHARES / кВт·ч GPU",efficiency),2,2);main.Controls.Add(cards);
+  var cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=4,Margin=new Padding(0,0,0,10)};
+  for(int i=0;i<3;i++)cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33.33f));for(int i=0;i<4;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,25f));
+  cards.Controls.Add(Card("СКОРОСТЬ • it/s",rate),0,0);cards.Controls.Add(Card("SHARES • ЖУРНАЛ ДВИЖКА",shares),1,0);cards.Controls.Add(Card("ВИДЕОКАРТА • °C / Вт / %",telemetry),2,0);
+  cards.Controls.Add(Card("БАЛАНС КОШЕЛЬКА • QU",balance),0,1);cards.Controls.Add(Card("ОЦЕНКА €/ДЕНЬ • ВРУЧНУЮ",net),1,1);cards.Controls.Add(Card("ВРЕМЯ СЕАНСА",uptime),2,1);cards.Controls.Add(Card("СРЕДНЯЯ СКОРОСТЬ • ДВИЖОК",average),0,2);cards.Controls.Add(Card("ЭНЕРГИЯ GPU • кВт·ч / €",energy),1,2);cards.Controls.Add(Card("SHARES (2) / кВт·ч GPU",efficiency),2,2);
+  cards.Controls.Add(Card("АКТИВНЫЙ АЛГОРИТМ",activeEngine),0,3);cards.Controls.Add(Card("CUDA / CPU • ТЕСТ",computeGain),1,3);cards.Controls.Add(Card("ДОБЫЧА / JETSKI • QU/кВт·ч ПК",paidGain),2,3);main.Controls.Add(cards);
   var settings=Section();settings.Controls.Add(Caption("01   КОШЕЛЁК И ПУЛ  /  JETSKI PPLNS",true));
   var a=Row();a.Controls.Add(Caption("Адрес (60 букв)"));wallet.Width=550;wallet.MaxLength=60;a.Controls.Add(wallet);a.Controls.Add(Link("Создать кошелёк",()=>Open("https://wallet.qubic.org/")));settings.Controls.Add(a);
   var b=Row();b.Controls.Add(Caption("Имя ПК"));worker.Width=170;worker.MaxLength=40;b.Controls.Add(worker);gpu.Text="NVIDIA CUDA";gpu.AutoSize=true;b.Controls.Add(gpu);cpu.Text="CPU AVX2";cpu.AutoSize=true;b.Controls.Add(cpu);b.Controls.Add(Caption("Потоки CPU"));Num(threads,1,12,6,0);b.Controls.Add(threads);settings.Controls.Add(b);
@@ -60,17 +63,17 @@ sealed class Dashboard:Form {
   var c=Row();c.Controls.Add(Link("Расчёт прибыли (необязательно)",ShowEconomics));c.Controls.Add(Caption("Для запуска достаточно адреса и выбранного устройства."));settings.Controls.Add(c);settings.Controls.Add(Caption("Только публичный адрес! Seed и приватные ключи никогда не вводите.")); main.Controls.Add(settings);
   var actions=Section();var buttons=Row();
   ButtonStyle(install,"Установить QLI",false);install.Click+=async(_,_)=>await InstallEngine();
-  ButtonStyle(start,"▶  ПУСК",true);start.Click+=async(_,_)=>await LaunchJetSki();
+  ButtonStyle(start,"▶  ПУСК JetSki",true);start.Click+=async(_,_)=>await LaunchJetSki();
   ButtonStyle(stop,"■  СТОП",false);stop.Click+=(_,_)=>Stop("Остановлен");
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://qubic.jetskipool.ai/")));buttons.Controls.Add(Caption("PPLNS • защита GPU 75 °C"));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>await LaunchCudaTest();reportRow.Controls.Add(cudaTest);actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));ButtonStyle(benchmark,"Тест GPU 15 мин",false);benchmark.Click+=async(_,_)=>{if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Для сравнимого теста выберите только NVIDIA CUDA.");return;}if(MessageBox.Show(this,"Запустить обычный JetSki PPLNS на 15 минут? Автоматическая остановка, лимит GPU и температурная защита сохранены. Это платный по электричеству тест, не экспериментальное ядро.","Контрольный тест",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;await LaunchJetSki(true);};reportRow.Controls.Add(benchmark);ButtonStyle(cudaTest,"Тест своего CUDA",false);cudaTest.Click+=async(_,_)=>await LaunchCudaTest();reportRow.Controls.Add(cudaTest);reportRow.Controls.Add(Link("Что значит ×?",ShowEfficiency));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
-  LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
+  LoadConfig();lastCuda=EfficiencyView.LoadLatest(Path.Combine(Root,"benchmarks"));ShowEfficiencyCards();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
   foreach(var n in new[]{tariff,extra,gross})n.ValueChanged+=(_,_)=>Profit();
-  Append("JetSki PPLNS работает внутри HyperSearch. Нажмите ПУСК. Для GPU требуется проверенный лимит мощности не выше 110 Вт; остановка при 75°C, запуск только после охлаждения до 60°C.");
+  Append("ПУСК JetSki запускает обычный майнер. Собственный CUDA работает только в тесте; ускорение добычи не измерено. Для GPU требуется проверенный лимит мощности не выше 110 Вт; остановка при 75°C, запуск только после охлаждения до 60°C.");
  }
  static FlowLayoutPanel Row()=>new(){AutoSize=true,WrapContents=false,Margin=new Padding(0,2,0,2)};
  static FlowLayoutPanel Section()=>new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,BackColor=Surface,Padding=new Padding(10),Margin=new Padding(0,0,0,8)};
@@ -81,6 +84,29 @@ sealed class Dashboard:Form {
   var label=Caption(title);label.Dock=DockStyle.Fill;label.AutoSize=false;label.Margin=new Padding(0);label.TextAlign=ContentAlignment.MiddleLeft;label.AutoEllipsis=true;
   value.Text="—";value.Font=new Font("Segoe UI",14,FontStyle.Bold);value.Dock=DockStyle.Fill;value.Margin=new Padding(0);value.TextAlign=ContentAlignment.MiddleLeft;value.AutoEllipsis=true;
   layout.Controls.Add(label,0,0);layout.Controls.Add(value,0,1);p.Controls.Add(layout);return p;}
+ void ShowEfficiencyCards(){
+  activeEngine.Text=researchActive?"CUDA • только тест":miner!=null?(jetActive?"JetSki • обычный":"QLI • обычный"):"Остановлен";
+  computeGain.Text=researchActive?"Измеряется…":lastCuda is { } r?"×"+r.Multiplier.ToString("0.00")+" • 9/9":"Нет замера";
+  paidGain.Text="Не измерено";
+  activeEngine.ForeColor=researchActive?Accent:Ink;computeGain.ForeColor=lastCuda!=null&&!researchActive?Accent:Ink;paidGain.ForeColor=Muted;
+ }
+ void ShowEfficiency(){
+  using var dialog=new Form{Text="Эффективность HyperSearch",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(610,470),BackColor=Bg,ForeColor=Ink,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+  var body=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=5};
+  foreach(var h in new[]{66,84,86,114})body.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+  body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  void Add(string heading,string detail,int row){
+   var p=new TableLayoutPanel{Dock=DockStyle.Fill,BackColor=Surface,Padding=new Padding(8),ColumnCount=1,RowCount=2,Margin=new Padding(0,0,0,6)};
+   p.RowStyles.Add(new RowStyle(SizeType.Absolute,24));p.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+   p.Controls.Add(new Label{Text=heading,ForeColor=Accent,Dock=DockStyle.Fill,Font=new Font(Font,FontStyle.Bold)},0,0);
+   p.Controls.Add(new Label{Text=detail,ForeColor=Ink,Dock=DockStyle.Fill},0,1);body.Controls.Add(p,0,row);
+  }
+  Add("1. Что сейчас работает",activeEngine.Text+". ПУСК JetSki не включает собственное ядро.",0);
+  Add("2. Ускорение вычислений",lastCuda is { } r?$"Последний успешный локальный тест: ×{r.Multiplier:0.00} относительно последовательного CPU. CPU {r.Cpu:0.00} с; GPU {r.Gpu:0.00} с. 9/9; это НЕ доход.":"Нет завершённого локального теста 9/9. Не подставляем чужие замеры.",1);
+  Add("3. Реальная добыча: ×?", "Не измерено. Нужны подтверждённые выплаты пула в QU и энергия всего ПК в кВт·ч за сопоставимые периоды для обоих движков.",2);
+  Add("4. Цели (не прогноз)","×300 и ×1000 по QU/кВт·ч всего ПК относительно JetSki. SHARES в журнале, it/s, оценка €/день и энергия только GPU не доказывают эту эффективность.",3);
+  var ok=new Button{DialogResult=DialogResult.OK};ButtonStyle(ok,"Понятно",true);ok.Anchor=AnchorStyles.Right|AnchorStyles.Bottom;body.Controls.Add(ok,0,4);dialog.AcceptButton=ok;dialog.Controls.Add(body);dialog.ShowDialog(this);
+ }
  void ShowEconomics(){
   using var dialog=new Form{Text="Расчёт прибыли (необязательно)",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,290),BackColor=Bg,ForeColor=Ink,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
   var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=5};
@@ -108,7 +134,7 @@ sealed class Dashboard:Form {
  static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[A-Z]{60}\z");
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
- void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;cudaTest.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ void RefreshControls(){ShowEfficiencyCards();bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;jet.Enabled=!active&&!busy;benchmark.Enabled=!active&&!busy;cudaTest.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
  async Task LaunchCudaTest(){
   if(busy||miner!=null)return;
   if(!gpu.Checked||cpu.Checked){MessageBox.Show(this,"Выберите только NVIDIA CUDA.");return;}
@@ -147,6 +173,7 @@ sealed class Dashboard:Form {
   bool passed=code==0&&output.Contains("FULL CPU MATCH 3/3",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--gpu-replay",StringComparison.Ordinal)&&output.Contains("RESIDENT GPU MATCH 3/3 mode=--packed256",StringComparison.Ordinal)&&output.Contains("FULL SUITE MATCH 9/9",StringComparison.Ordinal);
   string report="HyperSearch "+Ver+" offline CUDA test"+Environment.NewLine+output+Environment.NewLine+error+Environment.NewLine+stats.Summary()+Environment.NewLine+"Exit: "+code+"; passed: "+passed;
   try{var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);lastDiagnosticFile=Path.Combine(dir,"cuda-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+ "-"+Guid.NewGuid().ToString("N")[..8]+".log");File.WriteAllText(lastDiagnosticFile,report);}catch(Exception e){Append("Отчёт CUDA: "+e.Message);}
+  if(passed){var result=EfficiencyView.Parse(report);if(result!=null)lastCuda=result;}
   Append(report);Stop(passed?"CUDA • тест пройден":"CUDA • тест не пройден");shares.Text=passed?"9/9 циклов":"Ошибка теста";
  }
  async Task LaunchJetSki(bool timedTest=false){

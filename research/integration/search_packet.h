@@ -4,17 +4,20 @@
 #include "../live/resident_control.h"
 #include <array>
 namespace search_packet {
-using namespace walk_fixture;
+using walk_fixture::Case;
+using walk_fixture::Score;
+using walk_fixture::Invalid;
+using walk_fixture::Steps;
 constexpr unsigned Max=128;
 using Nonce=std::array<unsigned char,32>;
 struct Request{Nonce nonce{};Case input{};};
 struct Result{
  Nonce nonce{};
  Score best{},parent{};
- std::uint32_t bestLinks[N*3]{},finalLinks[N*3]{};
+ std::uint32_t bestLinks[walk_fixture::N*3]{},finalLinks[walk_fixture::N*3]{};
 };
 static_assert(sizeof(Request)==sizeof(Case)+32);
-static_assert(sizeof(Result)==32+16+N*24);
+static_assert(sizeof(Result)==32+16+walk_fixture::N*24);
 inline void validate(const Request& r){
  const auto& c=r.input;
  walk_fixture::validate(c);
@@ -27,9 +30,9 @@ inline void validate(const Request& r){
 }
 inline void validate(const Result& r){
  for(auto s:{r.best,r.parent})
-  if(s.shift>S||(s.error>W&&s.error!=Invalid))throw std::runtime_error("invalid result score");
- for(auto n:r.bestLinks)if(n>=N)throw std::runtime_error("invalid result best link");
- for(auto n:r.finalLinks)if(n>=N)throw std::runtime_error("invalid result final link");
+  if(s.shift>walk_fixture::S||(s.error>walk_fixture::W&&s.error!=Invalid))throw std::runtime_error("invalid result score");
+ for(auto n:r.bestLinks)if(n>=walk_fixture::N)throw std::runtime_error("invalid result best link");
+ for(auto n:r.finalLinks)if(n>=walk_fixture::N)throw std::runtime_error("invalid result final link");
 }
 template<class X> inline void validateSet(const std::vector<X>& a){
  if(a.empty()||a.size()>Max)throw std::runtime_error("packet count");
