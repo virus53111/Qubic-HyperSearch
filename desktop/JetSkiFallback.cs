@@ -44,7 +44,9 @@ internal static class JetSkiFallback {
    string path=FullPath(entry);
    if(!File.Exists(path))throw new InvalidDataException("Не найден файл JetSki: "+entry.Name);
    await using var a=entry.Open();await using var b=File.OpenRead(path);
-   if(!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(a,cancel),await SHA256.HashDataAsync(b,cancel)))throw new InvalidDataException("Файл JetSki изменился: "+entry.Name);
+   byte[] expectedHash=await SHA256.HashDataAsync(a,cancel);
+   byte[] actualHash=await SHA256.HashDataAsync(b,cancel);
+   if(!CryptographicOperations.FixedTimeEquals(expectedHash,actualHash))throw new InvalidDataException("Файл JetSki изменился: "+entry.Name);
   }
   return FullPath(launcher);
  }
