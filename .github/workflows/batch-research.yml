@@ -1,0 +1,79 @@
+name: Validated GPU batch corpus (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/batch/**
+      - research/cuda/resident_batch.cu
+      - .github/workflows/batch-research.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Qiner
+        run: |
+          git clone https://github.com/qubic/Qiner.git /tmp/qiner
+          git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
+      - uses: actions/download-artifact@v4
+        with:
+          name: amplitude-results
+          run-id: 46170263852
+          github-token: ${{ github.token }}
+          path: capture
+      - name: Compile reference exporter
+        run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src research/batch/export.cpp -o /tmp/batch-export
+      - name: Export unique full reference walks
+        run: |
+          set -o pipefail
+          seed=$(find capture -type f -name spectrum.bin)
+          test -f "$seed"
+          /tmp/batch-export "$(dirname "$seed")" ${{ matrix.shard }} shard-${{ matrix.shard }}.bin | tee reference-${{ matrix.shard }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: batch-shard-${{ matrix.shard }}
+          path: |
+            shard-${{ matrix.shard }}.bin
+            reference-${{ matrix.shard }}.txt
+          if-no-files-found: error
+  cuda-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile batch CUDA SM86
+        run: nvcc -std=c++17 -O3 -arch=sm_86 research/cuda/resident_batch.cu -o /tmp/resident-batch
+  merge:
+    needs: [reference]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: batch-shard-*
+          merge-multiple: true
+          path: shards
+      - name: Merge, reject duplicates and verify context
+        run: |
+          g++ -std=c++17 -O2 research/batch/merge.cpp -o /tmp/batch-merge
+          /tmp/batch-merge batch128.bin shards/shard-{0,1,2,3,4,5,6,7}.bin
+          sha256sum batch128.bin | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-batch128
+          path: |
+            batch128.bin
+            SHA256SUMS.txt
+            shards/reference-*.txt
+          if-no-files-found: error

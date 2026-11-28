@@ -129,6 +129,7 @@ static double gpuReplay(const std::vector<walk_fixture::Case>& c,const std::stri
   std::cout<<"RESIDENT GPU MATCH 3/3 mode="<<mode<<" seconds="<<seconds<<" launches="<<launches<<std::endl;return seconds;
 
 }
+#ifndef HS_RESIDENT_LIBRARY
 int main(int argc,char** argv){
  try{
   if(argc!=3)throw std::runtime_error("Usage: resident-walk --cpu-replay|--gpu-suite|--gpu-replay|--packed128|--packed256 fixture.bin");
@@ -144,3 +145,5 @@ int main(int argc,char** argv){
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
 }
+
+#endif // HS_RESIDENT_LIBRARY
