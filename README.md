@@ -2,6 +2,10 @@
 
 Приватный проект Windows-майнера и исследовательской платформы для RTX 3060 12 GB / Ryzen 5 2600 / 32 GB RAM.
 
+## Сайт проекта
+
+[Qubic HyperSearch — страница скачивания](https://qubic-hypersearch.hatchable.site). Статический сайт на Hatchable (personal/private, project `proj_l2ybIRNq7IZw`), исходник `docs/index.html` хранится здесь; доступ владельцу и приглашённым пользователям. Сайт не выполняет майнинг и не хранит данные кошелька.
+
 ## Версия 0.1 — эталонная интеграция QLI
 
 [Скачать установщик Windows](https://github.com/virus53111/Qubic-HyperSearch/releases/latest/download/QubicHyperSearch-Setup.exe) · [Все версии](https://github.com/virus53111/Qubic-HyperSearch/releases) · [Состояние сборки](https://github.com/virus53111/Qubic-HyperSearch/actions)
