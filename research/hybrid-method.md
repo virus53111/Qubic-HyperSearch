@@ -1,0 +1,3 @@
+# Hybrid scorer experiment
+
+Exact offline scorer only. For small dependency cones, skip unrelated neurons. Abort cone discovery when more than half of neurons are reached, then run rolling-window scorer. Constant UNKNOWN control implies no emitted values and a timeout. Threshold is heuristic; dense graph overhead is measured. Tests include synthetic random, sparse, constant, timeout, initial transition, upstream root material layout populated with synthetic bytes, and upstream mutate operations. These are not captured live tasks. No CUDA kernel or pool integration yet. No speedup in real mining claimed.
