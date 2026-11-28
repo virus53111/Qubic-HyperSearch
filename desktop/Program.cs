@@ -37,24 +37,24 @@ sealed class Dashboard:Form {
  Process? miner; IntPtr job=IntPtr.Zero;
  bool busy,polling,closing; DateTime started, lastRate, lastBalance;
  decimal? gpuWatts; string? lastGpu; int generation, missedTelemetry;
- string? sessionFile; DateTime lastSample;
+ string? sessionFile, diagnosticFile; DateTime lastSample, lastPositiveRate; bool warnedZero;
  static Dashboard(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("QubicHyperSearch/"+Ver);}
  public Dashboard(){
   Directory.CreateDirectory(Root); Text="Qubic HyperSearch  •  v"+Ver; BackColor=Bg; ForeColor=Ink; Font=new Font("Segoe UI",10);
   Size=new Size(1190,850); MinimumSize=new Size(1000,760); StartPosition=FormStartPosition.CenterScreen;
   var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(20)};
-  foreach(var h in new[]{58,142,210,92}) main.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+  foreach(var h in new[]{58,184,158,112}) main.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
   main.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(main);
   var title=Row(); title.Controls.Add(new Label{Text="QUBIC / HYPERSEARCH",Font=new Font("Segoe UI",22,FontStyle.Bold),ForeColor=Accent,AutoSize=true});state.Text="Остановлен";state.AutoSize=true;state.ForeColor=Muted;state.Margin=new Padding(20,12,0,0);title.Controls.Add(state);main.Controls.Add(title);
   var cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=2,Margin=new Padding(0,0,0,10)};
   for(int i=0;i<3;i++)cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33.33f));for(int i=0;i<2;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,50));
-  cards.Controls.Add(Card("СКОРОСТЬ QLI",rate),0,0);cards.Controls.Add(Card("SHARES • строка QLI",shares),1,0);cards.Controls.Add(Card("GPU • °C / Вт / %",telemetry),2,0);
-  cards.Controls.Add(Card("БАЛАНС КОШЕЛЬКА • QU",balance),0,1);cards.Controls.Add(Card("ЧИСТЫЙ ДОХОД • ОЦЕНКА €/ДЕНЬ",net),1,1);cards.Controls.Add(Card("ВРЕМЯ СЕАНСА",uptime),2,1);main.Controls.Add(cards);
+  cards.Controls.Add(Card("СКОРОСТЬ QLI",rate),0,0);cards.Controls.Add(Card("РЕШЕНИЯ • SHARES",shares),1,0);cards.Controls.Add(Card("ВИДЕОКАРТА • °C / Вт / %",telemetry),2,0);
+  cards.Controls.Add(Card("БАЛАНС КОШЕЛЬКА • QU",balance),0,1);cards.Controls.Add(Card("ПРИБЫЛЬ • ОЦЕНКА €/ДЕНЬ",net),1,1);cards.Controls.Add(Card("ВРЕМЯ СЕАНСА",uptime),2,1);main.Controls.Add(cards);
   var settings=Section();settings.Controls.Add(Caption("01   КОШЕЛЁК И ПУЛ  /  QLI PPS",true));
   var a=Row();a.Controls.Add(Caption("Адрес (60 букв)"));wallet.Width=550;wallet.MaxLength=60;a.Controls.Add(wallet);a.Controls.Add(Link("Создать кошелёк",()=>Open("https://wallet.qubic.org/")));settings.Controls.Add(a);
   var b=Row();b.Controls.Add(Caption("Имя ПК"));worker.Width=170;worker.MaxLength=40;b.Controls.Add(worker);gpu.Text="NVIDIA CUDA";gpu.AutoSize=true;b.Controls.Add(gpu);cpu.Text="CPU AVX2";cpu.AutoSize=true;b.Controls.Add(cpu);b.Controls.Add(Caption("Потоки CPU"));Num(threads,1,12,6,0);b.Controls.Add(threads);settings.Controls.Add(b);
-  var c=Row();c.Controls.Add(Caption("Тариф €/кВт·ч"));Num(tariff,0,10,.20m,3);c.Controls.Add(tariff);c.Controls.Add(Caption("Прочий ПК, Вт (оценка)"));Num(extra,0,1500,60,0);c.Controls.Add(extra);c.Controls.Add(Caption("Доход пула €/день*"));Num(gross,0,100000,0,2);c.Controls.Add(gross);settings.Controls.Add(c);
-  settings.Controls.Add(Caption("* Введите оценку валового дохода из пула. Баланс кошелька не равен доходу майнинга."));settings.Controls.Add(Caption("Только публичный адрес! Seed и приватные ключи никогда не вводите.")); main.Controls.Add(settings);
+  Num(tariff,0,10,.20m,3);Num(extra,0,1500,60,0);Num(gross,0,100000,0,2);
+  var c=Row();c.Controls.Add(Link("Расчёт прибыли (необязательно)",ShowEconomics));c.Controls.Add(Caption("Для запуска достаточно адреса и выбранного устройства."));settings.Controls.Add(c);settings.Controls.Add(Caption("Только публичный адрес! Seed и приватные ключи никогда не вводите.")); main.Controls.Add(settings);
   var actions=Section();var buttons=Row();
   ButtonStyle(install,"Установить QLI",false);install.Click+=async(_,_)=>await InstallEngine();
   ButtonStyle(start,"▶  ПУСК",true);start.Click+=(_,_)=>Start();
@@ -62,7 +62,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=(_,_)=>{Save();Open(Releases);};
   foreach(var x in new[]{install,start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));buttons.Controls.Add(Link("VC++ runtime",()=>Open("https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist")));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Caption("QLI • эталонный режим • CSV сохраняется локально"));actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("VC++ x64 — установить",()=>Open("https://aka.ms/vs/17/release/vc_redist.x64.exe")));reportRow.Controls.Add(Caption("При 0 it/s проверьте журнал."));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -73,8 +73,27 @@ sealed class Dashboard:Form {
  static FlowLayoutPanel Section()=>new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,BackColor=Surface,Padding=new Padding(10),Margin=new Padding(0,0,0,8)};
  static Label Caption(string text,bool strong=false)=>new(){Text=text,AutoSize=true,ForeColor=strong?Accent:Muted,Margin=new Padding(3,5,5,2)};
  static Panel Card(string title,Label value){var p=new Panel{Dock=DockStyle.Fill,BackColor=Surface,Padding=new Padding(10),Margin=new Padding(0,0,6,6)};
-  var label=Caption(title);label.Dock=DockStyle.Top;label.AutoSize=false;label.Height=19;p.Controls.Add(label);
-  value.Text="—";value.Font=new Font("Segoe UI",15,FontStyle.Bold);value.Dock=DockStyle.Bottom;value.Height=32;p.Controls.Add(value);return p;}
+  var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(0),Padding=new Padding(0)};
+  layout.RowStyles.Add(new RowStyle(SizeType.Percent,42));layout.RowStyles.Add(new RowStyle(SizeType.Percent,58));
+  var label=Caption(title);label.Dock=DockStyle.Fill;label.AutoSize=false;label.Margin=new Padding(0);label.TextAlign=ContentAlignment.MiddleLeft;label.AutoEllipsis=true;
+  value.Text="—";value.Font=new Font("Segoe UI",14,FontStyle.Bold);value.Dock=DockStyle.Fill;value.Margin=new Padding(0);value.TextAlign=ContentAlignment.MiddleLeft;value.AutoEllipsis=true;
+  layout.Controls.Add(label,0,0);layout.Controls.Add(value,0,1);p.Controls.Add(layout);return p;}
+ void ShowEconomics(){
+  using var dialog=new Form{Text="Расчёт прибыли (необязательно)",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,290),BackColor=Bg,ForeColor=Ink,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+  var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=5};
+  panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,70));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,30));
+  var explanation=new Label{Text="Эти поля не нужны для майнинга. Доход вводится вручную по данным пула, расход электричества вычитается автоматически.",Dock=DockStyle.Fill,ForeColor=Muted};
+  panel.RowStyles.Add(new RowStyle(SizeType.Absolute,78));panel.Controls.Add(explanation,0,0);panel.SetColumnSpan(explanation,2);
+  var t=new NumericUpDown();Num(t,0,10,tariff.Value,3);
+  var e=new NumericUpDown();Num(e,0,1500,extra.Value,0);
+  var g=new NumericUpDown();Num(g,0,100000,gross.Value,2);
+  int row=1;
+  foreach(var item in new[]{(Caption("Цена электричества, €/кВт·ч"),t),(Caption("Остальной ПК, Вт (оценка)"),e),(Caption("Валовый доход пула, €/день"),g)}){
+   panel.RowStyles.Add(new RowStyle(SizeType.Absolute,39));panel.Controls.Add(item.Item1,0,row);panel.Controls.Add(item.Item2,1,row++);
+  }
+  var ok=new Button{Text="Сохранить",DialogResult=DialogResult.OK,AutoSize=true};ButtonStyle(ok,"Сохранить",true);panel.Controls.Add(ok,1,4);dialog.AcceptButton=ok;
+  dialog.Controls.Add(panel);if(dialog.ShowDialog(this)==DialogResult.OK){tariff.Value=t.Value;extra.Value=e.Value;gross.Value=g.Value;Save();Profit();}
+ }
  static void Num(NumericUpDown n,decimal min,decimal max,decimal val,int dp){n.Minimum=min;n.Maximum=max;n.DecimalPlaces=dp;n.Value=val;n.Width=82;n.Increment=dp>0?.01m:1m;}
  static void ButtonStyle(Button b,string t,bool primary){b.Text=t;b.AutoSize=true;b.Height=36;b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.BackColor=primary?Accent:Color.FromArgb(43,59,78);b.ForeColor=primary?Bg:Ink;b.Padding=new Padding(7,3,7,3);}
  static Button Link(string t,Action act){var b=new Button();ButtonStyle(b,t,false);b.Click+=(_,_)=>act();return b;}
@@ -122,10 +141,10 @@ sealed class Dashboard:Form {
    p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};p.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)OnLine(e.Data,token);};
    job=CreateKillJob();if(!p.Start())throw new Exception("QLI не запущен.");miner=p;
    if(!AssignProcessToJobObject(job,p.Handle))throw new Exception("Не удалось ограничить дочерние процессы. Майнинг отменён.");
-   p.BeginOutputReadLine();p.BeginErrorReadLine();started=DateTime.UtcNow;lastRate=DateTime.MinValue;missedTelemetry=0;BeginSession();rate.Text="—";shares.Text="—";state.Text="QLI запущен • ожидаем задания";RefreshControls();Append("QLI PPS: "+name);
+   p.BeginOutputReadLine();p.BeginErrorReadLine();started=DateTime.UtcNow;lastRate=DateTime.MinValue;missedTelemetry=0;lastPositiveRate=started;warnedZero=false;BeginSession();rate.Text="—";shares.Text="—";state.Text="QLI запущен • ожидаем задания";RefreshControls();Append("QLI PPS: "+name);
   }catch(Exception e){Stop("Ошибка запуска");Append("Запуск: "+e.Message);}
  }
- void OnLine(string line,int token){if(closing||IsDisposed)return;try{BeginInvoke((Action)(()=>{if(token!=generation||miner==null)return;Append(line);var r=ParseRate(line);if(r!=null){rate.Text=r+" it/s";lastRate=DateTime.UtcNow;state.Text=decimal.TryParse(r.Replace(',','.'),NumberStyles.Number,CultureInfo.InvariantCulture,out var parsed)&&parsed>0?"QLI • вычисляет":"QLI • скорость 0, ожидание";}var s=ParseShares(line);if(s!=null)shares.Text=s;}));}catch(InvalidOperationException){}}
+ void OnLine(string line,int token){if(closing||IsDisposed)return;try{BeginInvoke((Action)(()=>{if(token!=generation||miner==null)return;Append(line);WriteDiagnostic(line);var r=ParseRate(line);if(r!=null){rate.Text=r+" it/s";lastRate=DateTime.UtcNow;if(decimal.TryParse(r.Replace(',','.'),NumberStyles.Number,CultureInfo.InvariantCulture,out var parsed)&&parsed>0){lastPositiveRate=DateTime.UtcNow;warnedZero=false;state.Text="QLI • вычисляет";}else state.Text=warnedZero?"Нет вычислений • проверьте журнал":"QLI • скорость 0, ожидание";}var s=ParseShares(line);if(s!=null)shares.Text=s;}));}catch(InvalidOperationException){}}
  static string? ParseRate(string line){if(!line.Contains("SHARES:",StringComparison.OrdinalIgnoreCase))return null;var m=Regex.Match(line,@"\|\s*(?:\[[^\]\r\n]+\]\s*)?([0-9]+(?:[.,][0-9]+)?)\s*it/s\b",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  static string? ParseShares(string line){var m=Regex.Match(line,@"SHARES:\s*(\d+/\d+\s*(?:\(R:\d+\))?)",RegexOptions.IgnoreCase);return m.Success?m.Groups[1].Value:null;}
  public static bool SelfTest()=>ValidAddress(new string('B',60))&&!ValidAddress(new string('b',55))&&ParseRate("E:175 | SHARES: 1/2 (R:0) | 123.4 it/s | 100 avg it/s")=="123.4"&&ParseShares("E:175 | SHARES: 1/2 (R:0) | 123 it/s")=="1/2 (R:0)"&&ParseRate("GPU #0: 80 it/s")==null&&ParseRate("E:241 | SHARES: 0/0 (R:0) | [CUDA] 0 it/s | 0 avg it/s")=="0"&&ParseRate("E:241 | SHARES: 1/2 (R:0) | [CUDA] 123.45 it/s | 100 avg it/s")=="123.45";
@@ -135,20 +154,20 @@ sealed class Dashboard:Form {
  async Task Poll(){
   if(polling||closing)return;polling=true;
   try{
-   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";}}
+   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";if(!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;state.Text="Нет вычислений • проверьте журнал";Append("Скорость не появилась за 3 минуты. Остановите майнинг, установите VC++ x64, затем проверьте GPU. Если снова 0, попробуйте CPU AVX2 отдельно и пришлите диагностический журнал.");}}}
    try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";missedTelemetry=0;if(miner!=null&&gpu.Checked&&temp>=83)Stop("Стоп: температура GPU ≥ 83°C");}
    catch{gpuWatts=null;telemetry.Text="Недоступно";if(miner!=null&&gpu.Checked&&++missedTelemetry>=3)Stop("Стоп: мониторинг GPU недоступен");}
    Profit();SampleSession();string addr=wallet.Text.Trim();if(addr!=lastGpu){lastGpu=addr;lastBalance=DateTime.MinValue;balance.Text="—";}
    if(ValidAddress(addr)&&DateTime.UtcNow-lastBalance>TimeSpan.FromSeconds(60)){lastBalance=DateTime.UtcNow;try{using var cancel=new CancellationTokenSource(10000);using var d=JsonDocument.Parse(await Http.GetStringAsync("https://rpc.qubic.org/v1/balances/"+addr,cancel.Token));var amount=d.RootElement.GetProperty("balance").GetProperty("balance");if(addr==wallet.Text.Trim())balance.Text=amount.ToString();}catch{if(addr==wallet.Text.Trim())balance.Text="Недоступно";}}
   }catch(Exception e){Append("Мониторинг: "+e.Message);}finally{polling=false;}
  }
- void Profit(){net.Text=miner!=null&&gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"—";}
+ void Profit(){net.Text=miner!=null&&gross.Value>0&&gpuWatts.HasValue?(gross.Value-(gpuWatts.Value+extra.Value)*24m/1000m*tariff.Value).ToString("0.00")+" €":"Нет данных";}
  void BeginSession(){
   try{
    var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);
    sessionFile=Path.Combine(dir,"baseline-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")[..8]+".csv");
    File.WriteAllText(sessionFile,"utc,seconds,version,engine,mode,cpu_threads,reported_iterations_per_s,reported_shares,gpu_watts\n");
-   lastSample=DateTime.MinValue;Append("Локальный отчёт: "+Path.GetFileName(sessionFile));
+   diagnosticFile=Path.ChangeExtension(sessionFile,".log");File.WriteAllText(diagnosticFile,"HyperSearch "+Ver+" QLI "+Tag+Environment.NewLine);lastSample=DateTime.MinValue;Append("Локальный отчёт и журнал: "+Path.GetFileName(sessionFile));
   }catch(Exception e){sessionFile=null;Append("Отчёт: "+e.Message);}
  }
  static string CsvField(string v)=>"\""+v.Replace("\"","\"\"")+"\"";
@@ -159,7 +178,8 @@ sealed class Dashboard:Form {
   try{var row=new[]{lastSample.ToString("O"),(lastSample-started).TotalSeconds.ToString("F1",CultureInfo.InvariantCulture),Ver,Tag,gpu.Checked?(cpu.Checked?"gpu+cpu":"gpu"):"cpu",cpu.Checked?threads.Value.ToString(CultureInfo.InvariantCulture):"0",r,shares.Text=="—"?"":shares.Text,gpuWatts?.ToString(CultureInfo.InvariantCulture)??""};File.AppendAllText(sessionFile,string.Join(",",row.Select(CsvField))+Environment.NewLine);}
   catch(Exception e){Append("Запись отчёта: "+e.Message);sessionFile=null;}
  }
- void EndSession(){if(sessionFile!=null){Append("Отчёт сохранён: "+sessionFile);sessionFile=null;}}
+ void WriteDiagnostic(string line){if(diagnosticFile==null)return;try{if(new FileInfo(diagnosticFile).Length>8*1024*1024)return;var addr=wallet.Text.Trim();if(addr.Length>0)line=line.Replace(addr,"[WALLET]",StringComparison.Ordinal);File.AppendAllText(diagnosticFile,line+Environment.NewLine);}catch{diagnosticFile=null;}}
+ void EndSession(){if(sessionFile!=null){Append("Отчёт сохранён: "+sessionFile);sessionFile=null;}diagnosticFile=null;}
  static async Task<string> ReadProcess(string exe,string args){using var p=new Process{StartInfo=new ProcessStartInfo(exe,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};p.Start();var output=p.StandardOutput.ReadToEndAsync();var err=p.StandardError.ReadToEndAsync();using var cts=new CancellationTokenSource(4000);try{await p.WaitForExitAsync(cts.Token);}catch{try{p.Kill(true);}catch{}throw;}await err;if(p.ExitCode!=0)throw new Exception("Command failed");return await output;}
  [StructLayout(LayoutKind.Sequential)] struct BasicLimits{public long a,b;public uint flags;public UIntPtr c,d;public uint e;public UIntPtr f;public uint g,h;}
  [StructLayout(LayoutKind.Sequential)] struct IoCounters{public ulong a,b,c,d,e,f;}
