@@ -1,0 +1,43 @@
+name: Exact periodic orbit replay (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/cycle/**
+      - .github/workflows/periodic-replay.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Qiner
+        run: |
+          git clone https://github.com/qubic/Qiner.git /tmp/qiner
+          git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
+      - name: Compile
+        run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src -Iresearch research/cycle/cycle_test.cpp -o /tmp/cycle-test
+      - name: Synthetic exactness tests
+        run: /tmp/cycle-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-task-replay
+          run-id: 46168965545
+          github-token: ${{ github.token }}
+          path: live-fixture
+      - name: Replay saved live targets and compare full walks
+        run: |
+          set -o pipefail
+          fixture=$(find live-fixture -name full-walk.bin -type f)
+          test -f "$fixture"
+          /tmp/cycle-test "$fixture" | tee periodic-results.txt
+          cat periodic-results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: periodic-results
+          path: periodic-results.txt
