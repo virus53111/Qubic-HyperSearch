@@ -1,5 +1,5 @@
 #ifndef BuildVersion
-#define BuildVersion "0.1.3"
+#define BuildVersion "0.1.4"
 #endif
 [Setup]
 AppId={{A1BD7394-53A8-44E0-83A0-C19B77356A7B}
@@ -25,3 +25,11 @@ Name: "{group}\Qubic HyperSearch"; Filename: "{app}\QubicHyperSearch.exe"
 Name: "{autodesktop}\Qubic HyperSearch"; Filename: "{app}\QubicHyperSearch.exe"
 [Run]
 Filename: "{app}\QubicHyperSearch.exe"; Description: "Open Qubic HyperSearch"; Flags: nowait postinstall skipifsilent
+
+Filename: "{app}\QubicHyperSearch.exe"; Flags: nowait skipifnotsilent; Check: ShouldAutoReopen
+
+[Code]
+function ShouldAutoReopen: Boolean;
+begin
+  Result := ExpandConstant('{param:AUTOREOPEN|0}') = '1';
+end;

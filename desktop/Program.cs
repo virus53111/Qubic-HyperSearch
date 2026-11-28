@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace HyperSearch;
 static class Program {
  [STAThread] static void Main(string[] args) {
-  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()?0:1; return; }
+  if(args.Contains("--self-test")) { Environment.ExitCode = Dashboard.SelfTest()&&ReleaseUpdater.SelfTest()?0:1; return; }
   ApplicationConfiguration.Initialize();
   using var mutex = new Mutex(true,"Local\\QubicHyperSearch",out bool first);
   if(!first){MessageBox.Show("HyperSearch уже открыт.");return;}
@@ -59,7 +59,7 @@ sealed class Dashboard:Form {
   ButtonStyle(install,"Установить QLI",false);install.Click+=async(_,_)=>await InstallEngine();
   ButtonStyle(start,"▶  ПУСК",true);start.Click+=(_,_)=>Start();
   ButtonStyle(stop,"■  СТОП",false);stop.Click+=(_,_)=>Stop("Остановлен");
-  ButtonStyle(update,"Обновить программу",false);update.Click+=(_,_)=>{Save();Open(Releases);};
+  ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{install,start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));buttons.Controls.Add(Link("VC++ runtime",()=>Open("https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist")));actions.Controls.Add(buttons);
   var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("VC++ x64 — установить",()=>Open("https://aka.ms/vs/17/release/vc_redist.x64.exe")));reportRow.Controls.Add(Caption("При 0 it/s проверьте журнал."));actions.Controls.Add(reportRow);main.Controls.Add(actions);
@@ -106,6 +106,34 @@ sealed class Dashboard:Form {
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
  void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ async Task UpdateProgram(){
+  if(busy||miner!=null)return;
+  busy=true;RefreshControls();string oldState=state.Text;bool handoff=false;
+  string? folder=null;
+  try{
+   state.Text="Проверка обновлений…";update.Text="Проверка…";
+   using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+   var release=await ReleaseUpdater.GetLatest(Http,deadline.Token);
+   if(release.Version<=Version.Parse(Ver)){
+    MessageBox.Show(this,"У вас уже актуальная версия "+Ver+".","Обновление");return;
+   }
+   folder=Path.Combine(Root,"updates",Guid.NewGuid().ToString("N"));
+   Directory.CreateDirectory(folder);
+   state.Text="Скачивание v"+release.Version;
+   var progress=new Progress<int>(p=>{if(!closing)update.Text="Загрузка "+p+"%";});
+   string installer=await ReleaseUpdater.Download(Http,release,folder,progress,deadline.Token);
+   state.Text="Установка v"+release.Version;update.Text="Установка…";
+   Save();
+   var psi=new ProcessStartInfo(installer){UseShellExecute=false,WorkingDirectory=folder};
+   foreach(var arg in new[]{"/SILENT","/NORESTART","/CLOSEAPPLICATIONS","/NORESTARTAPPLICATIONS","/AUTOREOPEN=1","/LOG="+Path.Combine(folder,"install.log")})psi.ArgumentList.Add(arg);
+   using var process=Process.Start(psi)??throw new Exception("Не удалось запустить установщик.");
+   handoff=true;Append("Проверено SHA-256. Установка запущена.");
+  }catch(Exception e){Append("Обновление: "+e.Message);MessageBox.Show(this,"Обновление не установлено. "+e.Message,"Ошибка обновления",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+  finally{
+   busy=false;update.Text="Обновить программу";
+   if(handoff){Close();}else{state.Text=oldState;RefreshControls();if(folder!=null){try{Directory.Delete(folder,true);}catch{}}}
+  }
+ }
  async Task InstallEngine(){
   if(MessageBox.Show("Скачать официальный QLI "+Tag+" с GitHub? QLI затем может загружать свои вычислительные модули. Не запускайте программу как администратор.","Установка движка",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   busy=true;RefreshControls();state.Text="Загрузка QLI";string temp=Path.Combine(Root,"download-"+Guid.NewGuid().ToString("N"));
