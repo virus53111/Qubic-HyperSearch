@@ -1,0 +1,5 @@
+# Exact LUT trace reuse
+
+A deterministic recurrence cannot change when a mutation modifies only lookup-table entries never read by its previous trajectory. Record a 27-bit mask per neuron for every executed tick, including warm-up. Reuse a valid current score only for LUT-only mutations, identical task and start state, and matching committed shift. Invalidate or replace trace on accepted changes requiring a rollout; retain prior trace on rollback. Fixed points use exact state equality. No live mining, no protocol changes, no reward claims.
+
+Benchmark: 30 small complete 1000-step walks plus 30 production-dimension 16-step walks. Separate random dense, engineered stable/timeout, sparse and non-LUT cases. Compare rating, parent rating, best ANN and current ANN byte-for-byte against upstream. Report actual skipped rollout counts and overhead versus fixed-point scorer. No claim that engineered traces represent live Qubic tasks. Dense trajectories may visit every entry, making trace overhead unprofitable.
