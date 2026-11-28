@@ -9,6 +9,9 @@ import socket
 import ssl
 import time
 import unittest
+import pathlib
+import sys
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'live'))
 
 HOST = "qubic.pool-pay.com"
 PORT = 3011
@@ -77,7 +80,7 @@ def inspect_job(ack, job):
             "current_scorer_compatibility": "UNVERIFIED",
             "submissions": 0, "accepted": 0}
 
-def live(wallet):
+def live(wallet, peers=()):
     request = subscribe(wallet)
     ctx = ssl.create_default_context()
     start = time.monotonic()
@@ -107,7 +110,32 @@ def live(wallet):
                 elif obj["id"] == 7:
                     pending = obj
                 if ack is not None and pending is not None:
-                    return inspect_job(ack, pending)
+                    report = inspect_job(ack, pending)
+                    if peers:
+                        # Independent exact anchor-bound context, not a local task
+                        # refreshed at a different hour. Close pool before node I/O.
+                        pair = (ack, pending, report)
+                        break
+                    return report
+            else:
+                raise ValueError("no complete subscribe/job pair")
+    if peers:
+        from anchor_context import read_context, verify_pool_context
+        ack, job, report = pair
+        for host in list(dict.fromkeys(peers))[:2]:
+            try:
+                ctx = read_context(host, requested=job["anchorTick"])
+            except (OSError, ValueError, EOFError) as exc:
+                report["context_probe_error"] = str(exc)
+                continue
+            # A context mismatch must fail, not silently select another peer.
+            report.update(verify_pool_context(ack, job, ctx))
+            report["context_epoch"] = ctx["epoch"]
+            report["context_shift_limit"] = ctx["shift_limit"]
+            report["context_remaining_ticks"] = ctx["remaining_ticks"]
+            return report
+        report["context_matches"] = False
+        return report
     raise ValueError("no complete subscribe/job pair")
 
 class Tests(unittest.TestCase):
@@ -150,11 +178,12 @@ if __name__ == "__main__":
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--self-test", action="store_true")
     group.add_argument("--wallet", help="your own public identity only, never a seed")
+    p.add_argument("--peer", action="append", default=[], help="independent public node for exact anchor check; max two")
     args = p.parse_args()
     if args.self_test:
         unittest.main(argv=[__file__], verbosity=2)
     else:
         try:
-            print(json.dumps(live(args.wallet), indent=2))
+            print(json.dumps(live(args.wallet, args.peer), indent=2))
         except (ValueError, OSError) as exc:
             raise SystemExit("Probe failed closed: " + str(exc))
