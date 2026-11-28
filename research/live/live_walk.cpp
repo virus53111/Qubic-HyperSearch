@@ -1,5 +1,6 @@
 #include "score_bpp9000.h"
 #include "fixed_point.h"
+#include "bounded_walk.h"
 #include "vector_walk.h"
 #include <fstream>
 #include <iostream>
@@ -39,7 +40,7 @@ int main(int argc,char** argv){
   // Never used to sign or submit a solution.
   std::vector<unsigned char> pool(POOL_VEC_PADDING_SIZE);
   generateRandom2Pool(seed.data(),pool.data());
-  auto a=std::make_unique<M>(),b=std::make_unique<M>();
+  auto a=std::make_unique<M>(),b=std::make_unique<M>(),c=std::make_unique<M>();
   a->setPool(pool.data());a->deriveControlOutput(seed.data());
   if(!a->loadTaskTargets(targets.data(),targets.size()))throw std::runtime_error("target load");
   unsigned char pub[32]{},anchor[32]{},nonce[32]{};
@@ -50,12 +51,13 @@ int main(int argc,char** argv){
    if(!M::isCanonicalAntNonce(nonce))throw std::runtime_error("nonce is noncanonical");
    a->deriveRootMaterial(pub);a->applyRootMaterial();a->deriveMutationSeeds(pub,nonce,anchor);
    a->shift=0;a->shiftLimit=limit;
-   *b=*a; // pool is shared; no owned vector
+   *b=*a;*c=*a; // pool is shared; no owned vector
    auto t=Clock::now();auto r=a->computeScoreFromCurrent(L,K,2);auto u=Clock::now();
    auto q=candidateWalk<Steps>(*b,L,K,2,[](M& m){return fixedPointAdvance<N,W,T>(m);});auto v=Clock::now();
-   if(!same(r,q)||!states(*a,*b))throw std::runtime_error("live-target complete walk mismatch");
+   BoundCounters counts;auto z=boundedWalk<N,W,T,Steps>(*c,L,K,2,counts);auto end=Clock::now();
+   if(!same(r,q)||!states(*a,*b)||!same(r,z)||!states(*a,*c))throw std::runtime_error("live-target complete walk mismatch");
    double ref=std::chrono::duration<double>(u-t).count(),candidate=std::chrono::duration<double>(v-u).count();
-   std::cout<<"LIVE TARGET WALK "<<trial+1<<" L="<<L<<" K="<<K<<" steps="<<Steps<<" rating="<<r.error<<"/"<<r.shift<<" reference_s="<<ref<<" candidate_s="<<candidate<<" speedup="<<ref/candidate<<std::endl;
+   std::cout<<"LIVE TARGET WALK "<<trial+1<<" L="<<L<<" K="<<K<<" steps="<<Steps<<" rating="<<r.error<<"/"<<r.shift<<" reference_s="<<ref<<" candidate_s="<<candidate<<" speedup="<<ref/candidate<<" bounded_s="<<std::chrono::duration<double>(end-v).count()<<" bounded_speedup="<<ref/std::chrono::duration<double>(end-v).count()<<" rejected_early="<<counts.rejected<<" rollouts="<<counts.rollouts<<" avoided_first_frame_emits="<<counts.avoidedFirstFrameEmits<<std::endl;
   }
   std::cout<<"LIVE TARGET WALK MATCH 3/3 (synthetic identity and anchor; no submission)"<<std::endl;
   return 0;

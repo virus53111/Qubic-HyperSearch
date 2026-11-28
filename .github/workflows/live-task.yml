@@ -20,7 +20,10 @@ jobs:
           git -C /tmp/qiner checkout c4fa10edb78104153b5e90c677dbc7bd475ce43f
           python -m pip install pycryptodome==3.23.0
       - name: Compile full canonical wiring walk
-        run: g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src -Iresearch research/live/live_walk.cpp -o /tmp/live-walk
+        run: |
+          g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src -Iresearch research/live/live_walk.cpp -o /tmp/live-walk
+          g++ -std=c++20 -O3 -march=x86-64-v3 -mrdrnd -mbmi -I/tmp/qiner/src -Iresearch research/live/bounded_test.cpp -o /tmp/bounded-test
+          /tmp/bounded-test
       - name: Read public node task once (no signing or submissions)
         run: |
           python research/live/capture.py --out snapshot --peer 5.39.222.64 --peer 82.197.173.130 --peer 82.197.173.129 --peer 157.180.10.49 --peer 65.109.122.174
