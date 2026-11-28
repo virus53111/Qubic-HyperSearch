@@ -1,0 +1,27 @@
+name: Live prediction phase gate (read only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/live/phase_capture.py
+      - .github/workflows/phase-capture.yml
+permissions:
+  contents: read
+jobs:
+  read-phase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install pycryptodome==3.23.0
+      - run: python research/live/phase_capture.py --self-test
+      - name: Read public prediction phase from peers
+        run: |
+          set -o pipefail
+          python research/live/phase_capture.py --peer 5.39.222.64 --peer 82.197.173.130 --peer 82.197.173.129 --peer 157.180.10.49 --peer 65.109.122.174 | tee phase-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-results
+          path: phase-results.txt
