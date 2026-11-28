@@ -32,12 +32,12 @@ sealed class Dashboard:Form {
  readonly CheckBox gpu=new(),cpu=new();
  readonly NumericUpDown threads=new(),tariff=new(),extra=new(),gross=new();
  readonly Label state=new(),rate=new(),shares=new(),telemetry=new(),net=new(),balance=new(),uptime=new();
- readonly Button start=new(),stop=new(),install=new(),update=new();
+ readonly Button start=new(),stop=new(),install=new(),update=new(),repair=new();
  readonly System.Windows.Forms.Timer timer=new(){Interval=5000};
  Process? miner; IntPtr job=IntPtr.Zero;
  bool busy,polling,closing; DateTime started, lastRate, lastBalance;
  decimal? gpuWatts; string? lastGpu; int generation, missedTelemetry;
- string? sessionFile, diagnosticFile; DateTime lastSample, lastPositiveRate; bool warnedZero;
+ string? sessionFile, diagnosticFile, lastDiagnosticFile; DateTime lastSample, lastPositiveRate; bool warnedZero;
  static Dashboard(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("QubicHyperSearch/"+Ver);}
  public Dashboard(){
   Directory.CreateDirectory(Root); Text="Qubic HyperSearch  •  v"+Ver; BackColor=Bg; ForeColor=Ink; Font=new Font("Segoe UI",10);
@@ -62,7 +62,7 @@ sealed class Dashboard:Form {
   ButtonStyle(update,"Обновить программу",false);update.Click+=async(_,_)=>await UpdateProgram();
   foreach(var x in new[]{install,start,stop,update})buttons.Controls.Add(x);
   buttons.Controls.Add(Link("Личный кабинет пула",()=>Open("https://pool.qubic.li/")));buttons.Controls.Add(Link("VC++ runtime",()=>Open("https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist")));actions.Controls.Add(buttons);
-  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));reportRow.Controls.Add(Link("VC++ x64 — установить",()=>Open("https://aka.ms/vs/17/release/vc_redist.x64.exe")));reportRow.Controls.Add(Caption("При 0 it/s проверьте журнал."));actions.Controls.Add(reportRow);main.Controls.Add(actions);
+  var reportRow=Row();reportRow.Controls.Add(Link("Открыть отчёты",()=>{Directory.CreateDirectory(Path.Combine(Root,"benchmarks"));Open(Path.Combine(Root,"benchmarks"));}));ButtonStyle(repair,"Исправить запуск",false);repair.Click+=async(_,_)=>await RepairEngine();reportRow.Controls.Add(repair);reportRow.Controls.Add(Link("Копировать диагностику",async()=>await CopyDiagnostics()));actions.Controls.Add(reportRow);main.Controls.Add(actions);
   log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.WordWrap=false;log.BackColor=Surface;log.ForeColor=Ink;log.Font=new Font("Consolas",10);main.Controls.Add(log);
   LoadConfig();RefreshControls();timer.Tick+=async(_,_)=>await Poll();timer.Start();
   FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}closing=true;timer.Stop();Stop("Остановлен");Save();};
@@ -105,7 +105,7 @@ sealed class Dashboard:Form {
  static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[A-Z]{60}\z");
  static string? FindEngine()=>Directory.Exists(Engine)?Directory.EnumerateFiles(Engine,"qli-Client.exe",SearchOption.AllDirectories).FirstOrDefault():null;
  static bool VerifyEngine(string exe){using var stream=File.OpenRead(exe);return Convert.ToHexString(SHA256.HashData(stream)).Equals(EngineHash,StringComparison.OrdinalIgnoreCase);}
- void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
+ void RefreshControls(){bool active=miner!=null;start.Enabled=!active&&!busy;stop.Enabled=active;install.Enabled=!active&&!busy;update.Enabled=!active&&!busy;repair.Enabled=!active&&!busy;foreach(var c in new Control[]{wallet,worker,gpu,cpu,threads})c.Enabled=!active&&!busy;}
  async Task UpdateProgram(){
   if(busy||miner!=null)return;
   busy=true;RefreshControls();string oldState=state.Text;bool handoff=false;
@@ -134,8 +134,41 @@ sealed class Dashboard:Form {
    if(handoff){Close();}else{state.Text=oldState;RefreshControls();if(folder!=null){try{Directory.Delete(folder,true);}catch{}}}
   }
  }
- async Task InstallEngine(){
-  if(MessageBox.Show("Скачать официальный QLI "+Tag+" с GitHub? QLI затем может загружать свои вычислительные модули. Не запускайте программу как администратор.","Установка движка",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ async Task RepairEngine(){
+  if(busy||miner!=null)return;
+  if(MessageBox.Show(this,"Программа скачает официальный Microsoft Visual C++ x64, проверит цифровую подпись Microsoft и предложит установку или восстановление библиотек. Затем заново скачает проверенный QLI. Windows может запросить разрешение администратора только для установщика Microsoft. Кошелёк сохранится. Продолжить?","Восстановление запуска",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+  busy=true;RefreshControls();string? folder=null;bool proceed=false;
+  try{
+   state.Text="Проверка библиотек Windows";
+   folder=Path.Combine(Root,"repair",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+   Append(WindowsDiagnostics.RuntimeStatus());
+   state.Text="Скачивание библиотек Microsoft";
+   string exe=await WindowsDiagnostics.DownloadRuntime(Http,folder);
+   state.Text="Восстановление библиотек";
+   int exit=await WindowsDiagnostics.InstallRuntime(exe);
+   Append("Microsoft VC++: код "+exit+"; "+WindowsDiagnostics.RuntimeStatus());
+   if(exit==3010||exit==1641){state.Text="Нужна перезагрузка Windows";MessageBox.Show(this,"Microsoft завершил установку. Перезагрузите компьютер, затем нажмите «Исправить запуск» или переустановите QLI.","Перезагрузка");return;}
+   if(exit!=0&&exit!=1638)throw new Exception("Установщик Microsoft завершился с кодом "+exit+".");
+   proceed=true;
+  }catch(Exception e){Append("Восстановление: "+e.Message);state.Text="Ошибка восстановления";MessageBox.Show(this,e.Message,"Восстановление");}
+  finally{busy=false;RefreshControls();if(folder!=null){try{Directory.Delete(folder,true);}catch{}}}
+  if(proceed){await InstallEngine(true);Append("Если QLI установлен, выберите NVIDIA CUDA и нажмите ПУСК.");}
+ }
+ async Task CopyDiagnostics(){
+  try{
+   string? file=lastDiagnosticFile;
+   if(file==null){var dir=Path.Combine(Root,"benchmarks");if(Directory.Exists(dir))file=Directory.EnumerateFiles(dir,"*.log").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();}
+   string report=await WindowsDiagnostics.BuildReport(Engine,file);
+   var address=wallet.Text.Trim();if(address.Length>0)report=report.Replace(address,"[WALLET]",StringComparison.OrdinalIgnoreCase);
+   report=Regex.Replace(report,@"(?<![A-Z])[A-Z]{60}(?![A-Z])","[WALLET]");
+   report=Regex.Replace(report,@"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+","[TOKEN]");
+   string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);if(profile.Length>0)report=report.Replace(profile,"[PROFILE]",StringComparison.OrdinalIgnoreCase);
+   Clipboard.SetText("HyperSearch "+Ver+Environment.NewLine+report);
+   MessageBox.Show(this,"Диагностика скопирована. Вставьте её в чат (Ctrl+V). Перед отправкой можете проверить текст.","Диагностика");
+  }catch(Exception e){MessageBox.Show(this,e.Message,"Диагностика");}
+ }
+ async Task InstallEngine(bool confirmed=false){
+  if(!confirmed&&MessageBox.Show("Скачать официальный QLI "+Tag+" с GitHub? QLI затем может загружать свои вычислительные модули. Не запускайте программу как администратор.","Установка движка",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   busy=true;RefreshControls();state.Text="Загрузка QLI";string temp=Path.Combine(Root,"download-"+Guid.NewGuid().ToString("N"));
   try{
    Directory.CreateDirectory(temp); using var release=JsonDocument.Parse(await Http.GetStringAsync("https://api.github.com/repos/qubic-li/client/releases/tags/"+Tag));
@@ -182,7 +215,7 @@ sealed class Dashboard:Form {
  async Task Poll(){
   if(polling||closing)return;polling=true;
   try{
-   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";if(!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;state.Text="Нет вычислений • проверьте журнал";Append("Скорость не появилась за 3 минуты. Остановите майнинг, установите VC++ x64, затем проверьте GPU. Если снова 0, попробуйте CPU AVX2 отдельно и пришлите диагностический журнал.");}}}
+   if(miner!=null){if(miner.HasExited){int code=miner.ExitCode;Stop("QLI завершился: "+code);}else{uptime.Text=(DateTime.UtcNow-started).ToString(@"hh\:mm\:ss");if(DateTime.UtcNow-lastRate>TimeSpan.FromSeconds(45))rate.Text="—";if(!warnedZero&&DateTime.UtcNow-lastPositiveRate>TimeSpan.FromMinutes(3)){warnedZero=true;state.Text="Нет вычислений • проверьте журнал";Append("Скорость не появилась за 3 минуты. Нажмите СТОП → Исправить запуск. Если не помогло, нажмите Копировать диагностику.");}}}
    try{var s=await ReadProcess("nvidia-smi","--query-gpu=temperature.gpu,power.draw,utilization.gpu --format=csv,noheader,nounits");var parts=s.Split('\n')[0].Trim().Split(',');if(parts.Length!=3||!decimal.TryParse(parts[0],NumberStyles.Number,CultureInfo.InvariantCulture,out var temp)||!decimal.TryParse(parts[1],NumberStyles.Number,CultureInfo.InvariantCulture,out var power))throw new Exception("GPU metrics unavailable");gpuWatts=power;telemetry.Text=parts[0].Trim()+"° / "+parts[1].Trim()+" W / "+parts[2].Trim()+"%";missedTelemetry=0;if(miner!=null&&gpu.Checked&&temp>=83)Stop("Стоп: температура GPU ≥ 83°C");}
    catch{gpuWatts=null;telemetry.Text="Недоступно";if(miner!=null&&gpu.Checked&&++missedTelemetry>=3)Stop("Стоп: мониторинг GPU недоступен");}
    Profit();SampleSession();string addr=wallet.Text.Trim();if(addr!=lastGpu){lastGpu=addr;lastBalance=DateTime.MinValue;balance.Text="—";}
@@ -195,7 +228,7 @@ sealed class Dashboard:Form {
    var dir=Path.Combine(Root,"benchmarks");Directory.CreateDirectory(dir);
    sessionFile=Path.Combine(dir,"baseline-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")[..8]+".csv");
    File.WriteAllText(sessionFile,"utc,seconds,version,engine,mode,cpu_threads,reported_iterations_per_s,reported_shares,gpu_watts\n");
-   diagnosticFile=Path.ChangeExtension(sessionFile,".log");File.WriteAllText(diagnosticFile,"HyperSearch "+Ver+" QLI "+Tag+Environment.NewLine);lastSample=DateTime.MinValue;Append("Локальный отчёт и журнал: "+Path.GetFileName(sessionFile));
+   diagnosticFile=Path.ChangeExtension(sessionFile,".log");lastDiagnosticFile=diagnosticFile;File.WriteAllText(diagnosticFile,"HyperSearch "+Ver+" QLI "+Tag+Environment.NewLine);lastSample=DateTime.MinValue;Append("Локальный отчёт и журнал: "+Path.GetFileName(sessionFile));
   }catch(Exception e){sessionFile=null;Append("Отчёт: "+e.Message);}
  }
  static string CsvField(string v)=>"\""+v.Replace("\"","\"\"")+"\"";
