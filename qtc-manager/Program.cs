@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.11";
+    internal const string Version = "0.1.12";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -61,10 +61,16 @@ internal static class Program
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
             if(!CryptixEngine.ValidAddress(DefaultCpayWallet))return 6;
-            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest()||!TraiWindow.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
+        if(args.Length==4&&args[0]=="--trai-window"){
+            if(!TraiWindow.ValidAddress(args[1])||!int.TryParse(args[2],out var pid)||pid<=0||!Guid.TryParseExact(args[3],"N",out _))return 7;
+            try{using var parent=Process.GetProcessById(pid);if(parent.HasExited||!string.Equals(parent.ProcessName,"HyperSearchQuantus",StringComparison.OrdinalIgnoreCase))return 7;}catch{return 7;}
+            Application.Run(new TraiWindow(args[1],pid,args[3]));return 0;
+        }
+        if(args.Length!=0)return 7;
         Application.Run(new Manager());
         return 0;
     }
@@ -169,7 +175,7 @@ internal sealed partial class Manager : Form
         if(log.TextLength>100000)log.Clear();
         log.AppendText(s+Environment.NewLine);
         log.SelectionStart=log.TextLength;log.ScrollToCaret();
-        if(miner==null)return;
+        if(miner==null||activeCoin=="TRAI")return;
         if(activeCoin=="CPAY"){var counts=CryptixStats.ParseShares(s);if(counts!=null){cpayShares=counts;SetMetric(4,counts.Accepted.ToString());SetMetric(5,counts.Rejected.ToString());}var cpayRate=CryptixEngine.ParseRate(s);if(cpayRate.HasValue)RecordSample(cpayRate.Value.ToString(CultureInfo.InvariantCulture),cpayShares?.Accepted.ToString()??"—",cpayShares?.Rejected.ToString()??"—",s);return;}
         var rate=Regex.Match(s,@"([0-9]+(?:\.[0-9]+)?)\s+MH/s",RegexOptions.CultureInvariant);
         var ok=Regex.Match(s,@"\baccepted=(\d+)");
@@ -290,6 +296,7 @@ internal sealed partial class Manager : Form
     }
     bool StopMining(string reason){
         timer.Stop();
+        if(activeCoin=="TRAI"&&miner!=null){try{if(!miner.HasExited&&miner.CloseMainWindow())miner.WaitForExit(2000);}catch{}}
         job?.Dispose();job=null;
         if(miner!=null){
             try{
@@ -297,6 +304,6 @@ internal sealed partial class Manager : Form
             }catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        activeCoin="QTC";CleanCryptixFolder();state.Text="Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
+        activeCoin="QTC";CleanCryptixFolder();CleanTraiProfile();state.Text="Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
     }
 }

@@ -113,6 +113,7 @@ internal sealed partial class Manager
     void RenderEstimate()
     {
         if(IsDisposed)return;
+        if(activeCoin=="TRAI"){RenderTraiEstimate();return;}
         if(activeCoin=="CPAY"){RenderCpayEstimate();return;}
         bool fresh=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
         if(!fresh)SetMetric(0,"—");
