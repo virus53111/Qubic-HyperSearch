@@ -2,9 +2,9 @@
 // Adapters are fixed reviewed links, never executable code or URLs supplied by a market feed.
 const miners=[
 {id:'quantus-pool',coin:'quantus',ticker:'QTC',name:'Quantus Pool',algo:'QPoW',browser:'https://quantusminer.com/mine.html',native:'https://quantusminer.com/native',note:'Текущий пул HyperSearch. Нативный CUDA-клиент HyperSearch уже существует.',feeNote:'Уточни комиссии пула и клиента.'},
-{id:'minequantus',coin:'quantus',ticker:'QTC',name:'MineQuantus / Quanpool',algo:'QPoW',browser:'https://minequantus.com/',native:'https://www.quantus.com/',note:'Другой браузерный движок и другой пул. Нативный режим — внешний клиент Quantus; совместимость с Quanpool проверяй отдельно.',feeNote:'Есть взнос MineQuantus: проверь процент перед Start.'},
-{id:'cryptix',coin:'cryptix',ticker:'CPAY',name:'Cryptix',algo:'Cryptix OX8',browser:'https://browserminer.cryptix-network.org/',native:'https://www.cryptix-network.org/downloads',note:'CPU / WebGPU; отдельный CPAY-кошелёк. В HyperSearch 0.1.6 есть экспериментальный встроенный NVIDIA CUDA.',feeNote:'Проверь выбранный PPLNS / SOLO пул.'},
-{id:'tenrai',coin:'tenrai',ticker:'TRAI',name:'Tenrai',algo:'TenQ',browser:'https://miner.tenrai-technologies.org/',native:'https://docs.tenrai-technologies.org/use/mining/start-mining/',note:'CPU / WebGPU, нативный CUDA / OpenCL. Требуется память для набора данных.',feeNote:'Курс и ликвидность могут быть недоступны.'}
+{id:'minequantus',coin:'quantus',ticker:'QTC',name:'MineQuantus / Quanpool',browserStatus:'offline',algo:'QPoW',browser:'https://minequantus.com/',native:'https://www.quantus.com/',note:'Подключение к пулу сейчас недоступно: сайт сообщает о тестовом режиме без реальных наград. Не используем для запуска или рейтинга.',feeNote:'Есть взнос MineQuantus: проверь процент перед Start.'},
+{id:'cryptix',coin:'cryptix',ticker:'CPAY',name:'Cryptix',browserStatus:'unverified',algo:'Cryptix OX8',browser:'https://browserminer.cryptix-network.org/',native:'https://www.cryptix-network.org/downloads',note:'Браузерный сайт не удалось открыть при проверке. В HyperSearch 0.1.6 есть экспериментальный встроенный NVIDIA CUDA.',feeNote:'Проверь выбранный PPLNS / SOLO пул.'},
+{id:'tenrai',coin:'tenrai',ticker:'TRAI',name:'Tenrai',browserStatus:'unverified',algo:'TenQ',browser:'https://miner.tenrai-technologies.org/',native:'https://docs.tenrai-technologies.org/use/mining/start-mining/',note:'Браузерный сайт не удалось проверить; подтверждённой рыночной цены нет.',feeNote:'Курс и ликвидность могут быть недоступны.'}
 ];
 const guides={
  'quantus-pool':{wallet:'https://www.quantus.com/wallet',pool:'https://quantusminer.com/',color:'violet',symbol:'Q'},
@@ -47,11 +47,11 @@ function render(){
  $('calculationStatus').textContent=c.source+(c.net===null?' · Для чистого дохода нужны тариф, Вт и комиссии.':'');
  $('roi').textContent=x.purchase!==null&&x.purchase>0?(c.net>0?'Окупаемость при неизменных условиях: '+Math.ceil(x.purchase/c.net)+' дней.':'Окупаемость не подтверждена.'):'';
  $('profileHint').textContent=$('hardware').value+' / '+mode()+' · '+m.algo+' · '+m.feeNote;
- $('launchInfo').textContent=m.name+' · '+m.ticker+' · '+m.note;
+ $('launchInfo').textContent=m.name+' · '+m.ticker+' · '+m.note;$('nativeDocs').textContent=(m.id==='quantus-pool'||m.id==='cryptix')?'↓ Скачать HyperSearch для Windows':'Официальный нативный клиент ↗';
  $('walletHelp').href=guides[m.id].wallet;$('poolHelp').href=guides[m.id].pool;
- $('launchBrowser').disabled=!$('permission').checked||!walletOK(m,$('payoutWallet').value.trim());
+ $('launchBrowser').disabled=m.browserStatus==='offline'||!$('permission').checked||!walletOK(m,$('payoutWallet').value.trim());$('launchBrowser').textContent=m.browserStatus==='offline'?'Майнер недоступен':m.browserStatus==='unverified'?'Открыть внешний сайт (не проверен) ↗':'Открыть браузерный майнер ↗';
  const records=profiles[profileKey()]||{};
- const ranked=miners.map(v=>{const z=records[measurementKey(v.id,mode())];return {m:v,c:z?calculate(v,z,false):null}}).sort((a,b)=>(b.c?.net??-Infinity)-(a.c?.net??-Infinity));
+ const ranked=miners.map(v=>{const z=records[measurementKey(v.id,mode())];return {m:v,c:z&&v.id!=='minequantus'&&(mode()!=='browser'||!v.browserStatus)?calculate(v,z,false):null}}).sort((a,b)=>(b.c?.net??-Infinity)-(a.c?.net??-Infinity));
  const good=ranked.filter(r=>Number.isFinite(r.c?.net));const best=good[0];
  $('winner').textContent=best?best.m.name:'—';$('bestProfit').textContent=fmt(best?.c?.net);
  $('winnerNote').textContent=best?(good.length===1?'Только один вариант с данными':best.c.net>0?'Лучший из '+good.length+' проверяемых':'Даже лучший убыточен'):'Нет сопоставимых данных';
@@ -79,8 +79,8 @@ $('saveProfile').onclick=()=>{$('calculationStatus').textContent=savePrefs()?'Н
 $('saveMeasurement').onclick=()=>{const x=readMeasurement();if(x.hash===null||x.watts===null||x.fee===null){$('calculationStatus').textContent='Заполни хешрейт, мощность всей системы и комиссии.';return}const k=profileKey();profiles[k]??={};profiles[k][measurementKey(selected().id,mode())]=x;const ok=store('hypersearch-multi-profiles-v1',profiles);savePrefs();render();if(!ok)$('calculationStatus').textContent+=' · Замер хранится только до закрытия страницы.'};
 $('example').onclick=()=>{$('hardware').value='RTX 3060 12 GB';$('custom').value='';$('selected').value='quantus-pool';$('mode').value='native';loadMeasurement();$('rate').value=110.9;$('unit').value='1000000';$('watts').value='';render();$('calculationStatus').textContent='Исторический замер RTX 3060 29.11.2026: 110,9 MH/s, GPU около 100 Вт. Введи потребление всего ПК, тариф и комиссии.'};
 $('refreshMarket').onclick=refreshMarket;
-$('launchBrowser').onclick=()=>{const m=selected(),w=$('payoutWallet').value.trim();if(!$('permission').checked||!walletOK(m,w))return;window.open(m.browser,'_blank','noopener,noreferrer');if(!navigator.clipboard){$('launchMessage').textContent='Скопируй адрес вручную.';return}navigator.clipboard.writeText(w).then(()=>{$('launchMessage').textContent='Адрес скопирован. Вставь и проверь его в открытом майнере.'}).catch(()=>{$('launchMessage').textContent='Скопируй адрес вручную.'});};
-$('nativeDocs').onclick=()=>window.open(selected().native,'_blank','noopener,noreferrer');
+$('launchBrowser').onclick=()=>{const m=selected(),w=$('payoutWallet').value.trim();if(m.browserStatus==='offline'||!$('permission').checked||!walletOK(m,w))return;window.open(m.browser,'_blank','noopener,noreferrer');if(!navigator.clipboard){$('launchMessage').textContent='Скопируй адрес вручную.';return}navigator.clipboard.writeText(w).then(()=>{$('launchMessage').textContent='Адрес скопирован. Вставь и проверь его в открытом майнере.'}).catch(()=>{$('launchMessage').textContent='Скопируй адрес вручную.'});};
+$('nativeDocs').onclick=()=>{const m=selected();if(m.id==='quantus-pool'||m.id==='cryptix')location.href='/api/download-windows';else window.open(m.native,'_blank','noopener,noreferrer')};
 $('checkDevice').onclick=async()=>{
  const b=$('checkDevice'),out=$('deviceCheck');b.disabled=true;out.textContent='Проверяем поддержку графики…';
  try{
