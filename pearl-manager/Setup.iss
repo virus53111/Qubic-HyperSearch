@@ -1,7 +1,7 @@
 [Setup]
 AppId=PearlMiningManager
 AppName=Pearl Mining Manager
-AppVersion=0.1.0
+AppVersion=0.1.1
 DefaultDirName={localappdata}\Programs\PearlMiningManager
 DefaultGroupName=Pearl Mining Manager
 PrivilegesRequired=lowest
