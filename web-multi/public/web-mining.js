@@ -52,7 +52,7 @@ async function admin(){
   $('clicks').textContent=d.totals.clicks;
   $('share').textContent=location.origin+'/';
   $('pool').href=d.settings.wallet?'https://quantusminer.com/network?address='+encodeURIComponent(d.settings.wallet):'https://quantusminer.com/';
-  renderSessions(d); void refreshPool();
+  renderSessions(d); void refreshPool(); void refreshCpay();
   $('history').replaceChildren();
   for(const item of d.history){const tr=document.createElement('tr');for(const v of [String(item.day).slice(0,10),item.visits,item.clicks]){const td=document.createElement('td');td.textContent=v;tr.append(td)}$('history').append(tr)}
  }catch(e){$('adminStatus').textContent='Войди через аккаунт владельца Hatchable. '+e.message;}
@@ -147,3 +147,16 @@ function renderMonitor(d){
 $('workerSearch').addEventListener('input',renderWorkers);
 $('refreshAll').onclick=()=>{refreshPool();refreshSessions()};
 setInterval(refreshSessions,30000);
+let cpayBusy=false;
+async function refreshCpay(){
+ if(cpayBusy||location.hash!=='#admin'||$('private').hidden)return;
+ cpayBusy=true;
+ try{const d=await request('/api/cpay-balance');if(location.hash!=='#admin')return;
+ const fmt=(n,d=8)=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:d});
+ $('cpayPending').textContent=fmt(d.pending);$('cpayPaid').textContent=fmt(d.paid);$('cpayToday').textContent=fmt(d.todayPaid);$('cpayRate').textContent=fmt(d.hashrate/1e6,2);
+ $('cpayStatus').textContent='Cryptix PPLNS · '+new Date(d.observed).toLocaleString('ru-RU')+' · подтверждённые блоки по API: '+d.confirmedBlocks;
+ const body=$('cpayWorkers');body.replaceChildren();for(const w of d.workers){const row=document.createElement('tr');for(const v of [w.name,fmt(w.hashrate/1e6,3),fmt(w.sharesPerSecond,4)]){const td=document.createElement('td');td.textContent=v;row.append(td)}body.append(row)}
+ }catch{for(const id of ['cpayPending','cpayPaid','cpayToday','cpayRate'])$(id).textContent='—';$('cpayWorkers').replaceChildren();$('cpayStatus').textContent='Пул не вернул свежие данные. Баланс неизвестен.'}finally{cpayBusy=false}
+}
+$('refreshCpay').onclick=refreshCpay;
+setInterval(refreshCpay,30000);
