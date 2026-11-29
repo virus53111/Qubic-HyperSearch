@@ -1,0 +1,39 @@
+name: Pearl Windows client
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pearl-manager/**
+      - .github/workflows/pearl-windows.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build local client
+        run: dotnet publish pearl-manager/PearlMiningManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - name: Offline validation
+        shell: pwsh
+        run: |
+          $p = Start-Process publish/PearlMiningManager.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Self-test failed' }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno install failed' } }
+          & $iscc pearl-manager/Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+          $hash = (Get-FileHash dist/PearlMiningManager-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  PearlMiningManager-Setup.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PearlMiningManager-Windows
+          path: dist/*
