@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.3";
+    internal const string Version = "0.1.4";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";
@@ -126,7 +126,6 @@ internal sealed partial class Manager : Form
     Process? miner;
     LifetimeJob? job;
     bool busy;
-    DateTime deadline;
     static readonly string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HyperSearchQuantus");
     static string EnginePath=>Path.Combine(dir,"engine-v1.0.8",Program.EngineName);
     static string WorkerName(){
@@ -249,7 +248,7 @@ internal sealed partial class Manager : Form
             foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Program.EngineName))){p.Dispose();throw new InvalidOperationException("CUDA майнер уже работает. Остановите его.");}
             var g=await ReadGpu();ShowGpu(g);
             if(!Program.Safe(g,true))throw new InvalidOperationException("Старт запрещён: требуется драйвер 580+, GPU до 60 °C, установленный лимит до 110 Вт и мощность до 125 Вт.");
-            if(MessageBox.Show(this,"Начать добычу QTC на этом компьютере?\n\nВсе начисления: "+address+"\nВоркер: "+name+"\n\nПри первом запуске официальный CUDA-майнер будет загружен с сайта Quantus Pool и проверен. Подтвердите разрешение владельца устройства. Майнинг расходует электричество и может быть убыточным. Закройте браузерный майнер. СТОП доступен всегда. Сессия до 60 минут.","Подтверждение майнинга",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"Начать добычу QTC на этом компьютере?\n\nВсе начисления: "+address+"\nВоркер: "+name+"\n\nПри первом запуске официальный CUDA-майнер будет загружен с сайта Quantus Pool и проверен. Подтвердите разрешение владельца устройства. Майнинг расходует электричество и может быть убыточным. Закройте браузерный майнер. СТОП доступен всегда. Майнинг продолжается до нажатия СТОП или закрытия программы; защитная остановка при перегреве, нарушении лимитов или потере телеметрии остаётся.","Подтверждение майнинга",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             await EnsureEngine();
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await using var stream=new FileStream(EnginePath,FileMode.Open,FileAccess.Read,FileShare.Read);
@@ -267,7 +266,6 @@ internal sealed partial class Manager : Form
             try{if(!process.Start())throw new IOException("Не удалось запустить ядро.");miner=process;job.Add(process);}
             catch{try{if(!process.HasExited)process.Kill(true);}catch{}if(miner==null)process.Dispose();throw;}
             process.BeginOutputReadLine();process.BeginErrorReadLine();
-            deadline=DateTime.UtcNow.AddHours(1);
             state.Text="Майнинг QTC — локальный сеанс";
             ResetSessionMetrics();displayTimer.Start();
             Add("SHA-256 совпала. Получатель подтверждён: "+address);
@@ -279,7 +277,7 @@ internal sealed partial class Manager : Form
         if(busy||miner==null)return;
         busy=true;var current=miner;
         try{
-            if(current.HasExited||DateTime.UtcNow>=deadline){StopMining("Ядро завершилось или истёк лимит сессии.");return;}
+            if(current.HasExited){StopMining("Ядро завершилось.");return;}
             var g=await ReadGpu();if(miner!=current||IsDisposed)return;ShowGpu(g);
             if(!Program.Safe(g,false))StopMining("Защитная остановка: температура, мощность, драйвер или лимит.");
         }catch{if(miner==current)StopMining("Потерян контроль телеметрии.");}

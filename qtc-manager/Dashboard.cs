@@ -79,7 +79,7 @@ internal sealed partial class Manager
         foreach(var t in new[]{wallet,worker,engine}){t.BackColor=PanelColor;t.ForeColor=Ink;t.BorderStyle=BorderStyle.FixedSingle;t.Width=620;}
         cfg.Controls.Add(Info("Получатель всех начислений (подтверждается перед запуском)"));cfg.Controls.Add(wallet);cfg.Controls.Add(Info("Имя воркера"));cfg.Controls.Add(worker);
         cfg.Controls.Add(Info("Официальное ядро CUDA 1.0.8"));cfg.Controls.Add(engine);ThemeButton(docs);ThemeButton(choose);cfg.Controls.Add(docs);cfg.Controls.Add(choose);
-        cfg.Controls.Add(Info("Локальная сессия до 60 мин · лимит GPU ≤110 Вт · стоп при 75 °C."));
+        cfg.Controls.Add(Info("Без лимита времени · лимит GPU ≤110 Вт · стоп при 75 °C."));
         cfg.Controls.Add(Info("Баланс, воркеры и выплаты: кнопка «Статистика пула»."));
         settings.Controls.Add(cfg);journal.Controls.Add(log);log.Dock=DockStyle.Fill;
         Controls.Add(root);
@@ -115,7 +115,7 @@ internal sealed partial class Manager
         bool fresh=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
         if(!fresh)SetMetric(0,"—");
         SetMetric(3,fresh&&wattsNow>0?(rateNow!.Value/wattsNow!.Value).ToString("0.00"):"—");
-        SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"hh\:mm\:ss"):"—");
+        SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"d\.hh\:mm\:ss"):"—");
         var n=network!=null&&ForecastModel.FreshNetwork(network)?network:null;
         decimal? price=manualPrice.Value>0?manualPrice.Value:quote!=null&&ForecastModel.FreshQuote(quote)?quote.Eur:null;
         decimal? daily=null;if(fresh&&n!=null&&rateNow!.Value*1000000m<=n.Hashrate)daily=ForecastModel.Daily(rateNow.Value,n);
@@ -128,7 +128,7 @@ internal sealed partial class Manager
             "Валовой доход: "+fmt(gross,"0.000")+" € / сутки   |   "+fmt(gross*30)+" € / 30 дней\n\n"+
             "Электричество (весь ПК): "+fmt(cost)+" € / сутки   |   "+fmt(cost*30)+" € / 30 дней\n\n"+
             "После электричества: "+fmt(gross-cost)+" € / сутки   |   "+fmt((gross-cost)*30)+" € / 30 дней\n\n"+
-            "Введи тариф и замер всей системы из розетки. Ноль означает неизвестно. Комиссии и удача PPLNS не учтены. Локальная сессия ограничена 60 минутами.";
+            "Введи тариф и замер всей системы из розетки. Ноль означает неизвестно. Комиссии и удача PPLNS не учтены. Сеанс продолжается до ручной или защитной остановки.";
         source.Text=(n!=null?$"Сеть: {n.Hashrate/1e12m:0.00} TH/s · {n.Reward:0.0000} QTC/блок · {n.Seconds:0.0} с (qtcscan, {n.Observed.ToLocalTime():HH:mm:ss})":networkError+" / устарело")+"\n"+(price.HasValue?$"QTC: {price:0.00} € · "+(manualPrice.Value>0?"вручную":"CoinGecko") :priceError+" / введите цену вручную")+"\nРеальные начисления — на вкладке «Баланс», история выплат — на сайте пула.";
     }
 }

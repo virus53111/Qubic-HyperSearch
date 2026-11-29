@@ -16,3 +16,6 @@ Dashboard tabs, fixed metric cards, local graph, forecast and user-editable tari
 
 ## 0.1.3
 Read-only Quantus pool balance and worker tab; pending/in-flight/paid divided by 10^12, missing data shown as unknown. Payout history via official address page. See PROJECT_HANDOVER.md. Browser address persists locally on official site after first launch; URL prefill unsupported.
+
+## 0.1.4
+The earlier 60-minute limit is removed at the owner's request. Explicitly started local sessions continue until manual stop, window close, miner exit or existing protective stop. All GPU safety checks remain. No automatic restart or startup. Earlier version notes above are historical.
