@@ -113,7 +113,7 @@ internal sealed partial class Manager {
     bool candleBusy,updating;
     Control MarketAndEvents(){
         var panel=Stack(2);panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,60));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,40));
-        var left=Stack();left.Controls.Add(Caption("PEARL / EUR · свечи за 24 часа · CoinGecko"));candles.Height=176;left.Controls.Add(candles);
+        var left=Stack();left.Controls.Add(Caption("PEARL · свечи за 24 часа · валюта и источник ниже"));candles.Height=176;left.Controls.Add(candles);
         var right=Stack();right.Controls.Add(Caption("ПОСЛЕДНИЕ СОБЫТИЯ"));
         recent.Height=176;recent.MinimumSize=new Size(160,176);recent.BackColor=Surface;recent.ForeColor=Ink;recent.BorderStyle=BorderStyle.None;right.Controls.Add(recent);
         panel.Controls.Add(left,0,0);panel.Controls.Add(right,1,0);return panel;
@@ -121,7 +121,7 @@ internal sealed partial class Manager {
     Control FleetPanel(){
         var panel=Stack();
         panel.Controls.Add(new Label{Text="СЕТЬ / ВСЕ ВОРКЕРЫ КОШЕЛЬКА",ForeColor=Accent,Font=new Font("Segoe UI",13,FontStyle.Bold),AutoSize=true,Margin=new Padding(0,8,0,4)});
-        panel.Controls.Add(RowCards(("Суммарно онлайн · 30м",fleetTotal),("Прогноз сети · PRL/сут и €/сут",fleetEstimate)));
+        panel.Controls.Add(RowCards(("Пул · суммарно онлайн 30м",fleetTotal),("Сеть · оценка TH/s / PRL в сутки",fleetEstimate)));
         fleetList.Height=176;fleetList.MinimumSize=new Size(0,176);fleetList.BackColor=Surface;fleetList.ForeColor=Ink;fleetList.BorderStyle=BorderStyle.FixedSingle;
         foreach(var col in new[]{("Воркер",190),("Статус",85),("TH/s (30м)",105),("Решения",90),("Агент пула",190),("Страна пула",110)})fleetList.Columns.Add(col.Item1,col.Item2);
         panel.Controls.Add(fleetList);panel.Controls.Add(Caption("GPU/ОС удалённых устройств: укажите в имени воркера добровольно (например home-win-3060). Страна и агент — только если предоставлены пулом; нет IP/GPS или удалённого управления."));
@@ -140,13 +140,20 @@ internal sealed partial class Manager {
         if(candleBusy||IsDisposed||DateTime.UtcNow-candleAt<TimeSpan.FromMinutes(5))return;
         candleBusy=true;
         try{
-            using var j=await FetchMarket("https://api.coingecko.com/api/v3/coins/pearl-2/ohlc?vs_currency=eur&days=1");
-            var list=FleetModel.Candles(j.RootElement);
+            List<FleetModel.Candle> list;string source;
+            try{
+                using var j=await FetchMarket("https://api.exchange.coinbase.com/products/PEARL-USD/candles?granularity=900");
+                list=MarketModel.CoinbaseCandles(j.RootElement,DateTimeOffset.UtcNow);source="USD · Coinbase PEARL/USD";
+                if(list.Count<2)throw new FormatException("Нет свечей");
+            }catch{
+                using var j=await FetchMarket("https://api.coingecko.com/api/v3/coins/pearl-2/ohlc?vs_currency=eur&days=1");
+                list=FleetModel.Candles(j.RootElement);source="EUR · CoinGecko";
+            }
             if(list.Count<2)throw new FormatException("Нет свечей");
             if(IsDisposed||Disposing)return;
             candleAt=DateTime.UtcNow;
-            candles.Set(list,"EUR "+list[^1].Close.ToString("0.0000")+" · "+list.Count+" свечей · обновлено "+DateTime.Now.ToString("HH:mm"));
-        }catch{if(!IsDisposed&&!Disposing)candles.Set(new(),"Свечи CoinGecko недоступны");}
+            candles.Set(list,source+" · "+list[^1].Close.ToString("0.0000")+" · "+list.Count+" свечей");
+        }catch{if(!IsDisposed&&!Disposing)candles.Set(new(),"Свечи Coinbase/CoinGecko недоступны");}
         finally{candleBusy=false;}
     }
     void ClearFleet(){fleetRows=null;fleetAt=DateTime.MinValue;fleetList.Items.Clear();fleetTotal.Text=fleetEstimate.Text="—";}
@@ -167,9 +174,15 @@ internal sealed partial class Manager {
         var th=FleetModel.Total(fleetRows);
         if(!th.HasValue)return;
         fleetTotal.Text=th.Value.ToString("0.00")+" TH/s";
-        if(n==null)return;var prl=EarningsModel.Daily(th.Value,n);
+        // Replace only our own pool row in a separately labelled estimate. Other workers use their pool averages.
+        decimal estimated=th.Value;
+        var own=fleetRows.Where(w=>w.Name==worker.Text.Trim()&&w.Status=="online").ToArray();
+        bool local=miner!=null&&sessionRate.HasValue&&DateTime.UtcNow-localRateAt<TimeSpan.FromMinutes(2)&&own.Length==1&&own[0].Th.HasValue;
+        if(local)estimated=estimated-own[0].Th!.Value+sessionRate!.Value;
+        if(n==null){fleetEstimate.Text=estimated.ToString("0.00")+" TH/s";return;}
+        var prl=EarningsModel.Daily(estimated,n);
         if(!prl.HasValue)return;
-        fleetEstimate.Text=prl.Value.ToString("0.0000")+" PRL"+(eur.HasValue?"\n"+(prl.Value*eur.Value).ToString("0.00")+" €":"");
+        fleetEstimate.Text=estimated.ToString("0.00")+" TH/s\n"+prl.Value.ToString("0.0000")+" PRL"+(eur.HasValue?" / "+(prl.Value*eur.Value).ToString("0.00")+" €":"")+(local?" · лок.+пул":" · пул");
     }
     void ExportWallet(){
         string address=wallet.Text.Trim().ToLowerInvariant();

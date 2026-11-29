@@ -27,15 +27,17 @@ internal sealed partial class Manager {
     readonly Button refreshPool=new(){Text="Обновить пул",AutoSize=true};
     readonly NumericUpDown price=new(){DecimalPlaces=4,Maximum=1000000,Minimum=0,Increment=.01m,Width=100},tariff=new(){DecimalPlaces=3,Maximum=100,Minimum=0,Increment=.01m,Width=100},pcWatts=new(){Maximum=100000,Minimum=0,Increment=10,Width=100};
     readonly System.Windows.Forms.Timer poolTimer=new(){Interval=60000};
-    readonly HttpClient poolHttp=new(){Timeout=TimeSpan.FromSeconds(10)};
+    readonly HttpClient poolHttp=MarketModel.Client();
     bool poolBusy;
     DateTime sessionStart,baseAt;
     string baseAddress="";
     decimal? baseBalance, hourlyRate,sessionRate,confirmedBalance,payoutThreshold;
     DateTime localRateAt,marketAt,priceAt;
+    string priceSource="";
     EarningsModel.Network? network;
     decimal? euroPrice;
     bool marketBusy;
+    decimal? maturationSeconds;
     static Label Value()=>new(){AutoSize=true,Text="—",Font=new Font("Segoe UI",18,FontStyle.Bold),ForeColor=Ink,Margin=new Padding(0,6,0,2)};
     static Label Caption(string s)=>new(){AutoSize=true,Text=s,ForeColor=Muted,Font=new Font("Segoe UI",9),Margin=new Padding(0,4,0,2)};
     static TableLayoutPanel Stack(int columns=1)=>new(){Dock=DockStyle.Fill,AutoSize=true,ColumnCount=columns,Margin=new Padding(0),Padding=new Padding(0)};
@@ -84,7 +86,7 @@ internal sealed partial class Manager {
             pair.Item2.BackColor=Surface;pair.Item2.ForeColor=Ink;inputs.Controls.Add(Caption(pair.Item1));inputs.Controls.Add(pair.Item2);
         }
         root.Controls.Add(inputs);root.Controls.Add(forecastStatus);
-        root.Controls.Add(Caption("Прогноз текущего ПК при непрерывной работе: локальный TH/s × доля сети × награда × комиссии. Не начисления. Курс: CoinGecko. Введите тариф и замер всего ПК для расчёта чистой прибыли."));
+        root.Controls.Add(Caption("Прогноз текущего ПК при непрерывной работе: локальный TH/s × доля сети × награда × комиссии. Не начисления. Курс: Coinbase или CoinGecko. Введите тариф и замер всего ПК для расчёта чистой прибыли."));
         root.Controls.Add(Caption("Локальная сессия до 60 мин · запуск ≤60°C · стоп ≥75°C или потеря датчика · подтверждение владельца обязательно."));
         root.Controls.Add(new Label{Text="ЖУРНАЛ  /  LIVE",AutoSize=true,ForeColor=Accent,Font=new Font("Segoe UI",12,FontStyle.Bold),Margin=new Padding(0,12,0,4)});
         log.BackColor=Surface;log.ForeColor=Ink;log.BorderStyle=BorderStyle.None;log.Dock=DockStyle.Fill;log.MinimumSize=new Size(0,190);log.Height=190;
@@ -126,10 +128,10 @@ internal sealed partial class Manager {
             ReadFleet(rows);
             var valid=Number(mine,"valid");var stale=Number(mine,"stale");var invalid=Number(mine,"invalid");
             shares.Text=valid.HasValue&&stale.HasValue&&invalid.HasValue?valid.Value.ToString("0")+" / "+(stale.Value+invalid.Value).ToString("0"):"—";
-            var hash=Number(mine,"avg_hashrate_30m");poolRate.Text=hash.HasValue?(hash.Value/1000000000000m).ToString("0.00")+" TH/s":"—";
+            var hash=Number(mine,"avg_hashrate_30m");poolRate.Text=hash.HasValue?(hash.Value==0&&Str(mine,"status")=="online"?"0 · ждём шары":(hash.Value/1000000000000m).ToString("0.00")+" TH/s"):"—";
             var conf=Number(b.RootElement,"confirmed");var unconf=Number(b.RootElement,"unconfirmed");
             balance.Text=conf.HasValue?conf.Value.ToString("0.########"):"—";
-            confirmedBalance=conf;payoutThreshold=Number(b.RootElement,"threshold");
+            confirmedBalance=conf;payoutThreshold=Number(b.RootElement,"threshold");maturationSeconds=Number(b.RootElement,"maturation_time");
             pending.Text=unconf.HasValue?unconf.Value.ToString("0.########"):"—";
             accrued.Text=conf.HasValue&&unconf.HasValue?(conf.Value+unconf.Value).ToString("0.########"):"—";
             UpdatePayoutProgress();
@@ -168,13 +170,21 @@ internal sealed partial class Manager {
             }
             if(DateTime.UtcNow-priceAt>=TimeSpan.FromMinutes(5)){
                 try{
-                    using var j=await FetchMarket("https://api.coingecko.com/api/v3/simple/price?ids=pearl-2&vs_currencies=eur&include_last_updated_at=true");
-                    var v=j.RootElement.GetProperty("pearl-2");
-                    decimal? e=Number(v,"eur"),t=Number(v,"last_updated_at");
-                    if(!e.HasValue||e.Value<=0||!t.HasValue||t.Value>253402300799m)throw new FormatException();
-                    var published=DateTimeOffset.FromUnixTimeSeconds((long)t.Value).UtcDateTime;
-                    if(DateTime.UtcNow-published>TimeSpan.FromMinutes(30)||published-DateTime.UtcNow>TimeSpan.FromMinutes(5))throw new FormatException("Устаревший курс");
-                    euroPrice=e;priceAt=DateTime.UtcNow;
+                    try{
+                        using var ticker=await FetchMarket("https://api.exchange.coinbase.com/products/PEARL-USD/ticker");
+                        using var fx=await FetchMarket("https://api.coinbase.com/v2/exchange-rates?currency=USD");
+                        euroPrice=MarketModel.Euro(ticker.RootElement,fx.RootElement,DateTimeOffset.UtcNow);
+                        priceSource="Coinbase PEARL/USD × USD/EUR";
+                    }catch{
+                        using var j=await FetchMarket("https://api.coingecko.com/api/v3/simple/price?ids=pearl-2&vs_currencies=eur&include_last_updated_at=true");
+                        var v=j.RootElement.GetProperty("pearl-2");
+                        decimal? e=Number(v,"eur"),t=Number(v,"last_updated_at");
+                        if(!e.HasValue||e.Value<=0||!t.HasValue||t.Value>253402300799m)throw new FormatException();
+                        var published=DateTimeOffset.FromUnixTimeSeconds((long)t.Value).UtcDateTime;
+                        if(DateTime.UtcNow-published>TimeSpan.FromMinutes(30)||published-DateTime.UtcNow>TimeSpan.FromMinutes(5))throw new FormatException("Устаревший курс");
+                        euroPrice=e;priceSource="CoinGecko pearl-2";
+                    }
+                    priceAt=DateTime.UtcNow;
                 }catch{euroPrice=null;}
             }
         }finally{marketBusy=false;if(!IsDisposed&&!Disposing)RenderForecast();}
@@ -193,7 +203,7 @@ internal sealed partial class Manager {
         decimal t=payoutThreshold.Value,b=confirmedBalance.Value;
         payout.Text=Math.Max(0,t-b).ToString("0.########");
         payoutBar.Value=(int)(Math.Clamp(b/t,0,1)*1000);
-        payoutNote.Text=b.ToString("0.########")+" / "+t.ToString("0.########")+" PRL подтверждено · "+(Math.Clamp(b/t,0,1)*100).ToString("0.0")+"% до порога. Выплата обрабатывается пулом отдельно.";
+        payoutNote.Text=b.ToString("0.########")+" / "+t.ToString("0.########")+" PRL подтверждено · "+(Math.Clamp(b/t,0,1)*100).ToString("0.0")+"% до порога. Автовыплаты раз в час после порога."+(maturationSeconds>0&&maturationSeconds<=604800?" Созревание по API ~"+(maturationSeconds.Value/3600).ToString("0.0")+" ч.":"");
     }
     void RenderForecast(){
         hour.Text=day.Text=week.Text=month.Text=net.Text=cost.Text="—";
@@ -202,7 +212,7 @@ internal sealed partial class Manager {
         priceView.Text=eur.HasValue?eur.Value.ToString("0.0000")+" €":"—";
         RenderFleetEstimate(n,eur);
         marketStatus.Text=(n!=null?"Сеть "+(n.Hashrate/1000000000000000000m).ToString("0.00")+" EH/s · награда "+n.Reward.ToString("0.00")+" PRL · комиссия "+(n.Fee*100).ToString("0.0")+"% · "+marketAt.ToLocalTime().ToString("HH:mm"):"Данные сети недоступны")+
-            " | "+(price.Value>0?"Курс вручную":eur.HasValue?"CoinGecko pearl-2 · "+priceAt.ToLocalTime().ToString("HH:mm"):"Курс недоступен");
+            " | "+(price.Value>0?"Курс вручную":eur.HasValue?priceSource+" · "+priceAt.ToLocalTime().ToString("HH:mm"):"Курс недоступен");
         if(pcWatts.Value>0&&tariff.Value>0)cost.Text=(pcWatts.Value*24m/1000m*tariff.Value).ToString("0.00")+" €";
         if(miner==null||!sessionRate.HasValue||DateTime.UtcNow-localRateAt>TimeSpan.FromMinutes(2)||n==null){
             forecastStatus.Text="Прогноз текущего ПК появится после запуска и получения свежего хешрейта/данных сети.";return;
@@ -213,6 +223,7 @@ internal sealed partial class Manager {
         string Show(decimal coins)=>coins.ToString("0.000000")+" PRL"+(eur.HasValue?"\n"+(coins*eur.Value).ToString("0.0000")+" €":"");
         hour.Text=Show(r/24);day.Text=Show(r);week.Text=Show(r*7);month.Text=Show(r*30);
         forecastStatus.Text="Расчёт текущего ПК, 24/7, после комиссии пула и 2% SRBMiner. Доход меняется. Фактические начисления указаны выше.";
+        if(r>0&&confirmedBalance.HasValue&&payoutThreshold>0&&payoutThreshold>confirmedBalance)forecastStatus.Text+=" До порога ~"+((payoutThreshold.Value-confirmedBalance.Value)/r).ToString("0.0")+" суток по локальному прогнозу + подтверждение.";
         if(eur.HasValue&&pcWatts.Value>0&&tariff.Value>0){
             decimal gross=r*eur.Value,expense=pcWatts.Value*24m/1000m*tariff.Value,profit=gross-expense;
             net.Text=profit.ToString("0.00")+" €";

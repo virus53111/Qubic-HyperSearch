@@ -15,3 +15,7 @@ Immediate estimate from local TH/s, Kryptex network hashrate/reward/block time/P
 
 ## 0.1.5
 Live OHLC candles (CoinGecko pearl-2 EUR, one day), compact local event feed, read-only all-worker list from Kryptex and summed online 30min rate forecast, no duplicate local rate. Hardware/OS may be voluntarily named in worker alias; country and agent only when returned by pool. Public-address-only JSON export/import; explicit recipient consent, no execution or secrets in file, unique worker on new installation; no mass deployment or remote execution. Update button checks stable pearl-v tags, exact repository asset URL, expected length and GitHub SHA-256, asks consent, opens regular visible installer only while stopped; Windows security retained; unsigned. No macOS client, no IP/GPS collection, no remote access. No guarantee of 1000-worker API capacity. Offline test covers candle validation, aggregation, release selection, wallet import; CI never executes mining.
+
+
+## 0.1.6
+CoinGecko 429 observed. Coinbase PEARL-USD product, 15m candles, ticker and USD/EUR rates verified via public API; PRLUSDT is a different asset (Perle), never used. USD candles explicitly labeled; EUR estimate uses USD/EUR current rate, fallback CoinGecko pearl-2. Pool actual 30m zero retained; separate fleet estimate replaces only matching online local worker row with recent local rate, no double count. Payout timing estimated from confirmed balance and local forecast; automatic hourly threshold payouts per Kryptex Pearl guide. No clocks, power or mining changes. No speedup claim.

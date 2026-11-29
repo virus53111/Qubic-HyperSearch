@@ -10,7 +10,7 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.5";
+    internal const string Version = "0.1.6";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
@@ -52,7 +52,7 @@ internal static class Program
                 try{ParseTemperature(bad);return 4;}catch(FormatException){}
             }
             if(!SecurityBlocked(new System.ComponentModel.Win32Exception(225))||!SecurityBlocked(new IOException("blocked",unchecked((int)0x800700E1u))))return 5;
-            if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest()||!FleetModel.SelfTest())return 6;
+            if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest()||!FleetModel.SelfTest()||!MarketModel.SelfTest())return 6;
             return 0;
         }
         ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
@@ -236,7 +236,7 @@ internal sealed partial class Manager : Form {
             var temp=await Temperature();
             if(IsDisposed||miner!=current)return;
             if(temp>=75){StopMining("Температура достигла "+temp+"°C.");return;}
-            state.Text="Майнинг · GPU "+temp+"°C";gpuTemp.Text=temp.ToString("0.0")+" °C";elapsed.Text=(DateTime.UtcNow-sessionStart).ToString(@"hh\:mm\:ss");
+            state.Text="Майнинг · GPU "+temp+"°C";gpuTemp.Text=temp.ToString("0.0")+" °C";elapsed.Text=(DateTime.UtcNow-sessionStart).ToString(@"hh\:mm\:ss");RenderForecast();
             try{var pwr=await QueryGpu("power.draw");if(miner==current&&!IsDisposed)power.Text=string.Join(" + ",pwr.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))+" W";}catch{power.Text="—";}
         }catch{if(miner==current)StopMining("Потерян контроль температуры.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
