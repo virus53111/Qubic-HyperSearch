@@ -7,3 +7,7 @@ User screenshot: official download SHA-256 matched after an earlier Windows secu
 
 ## 0.1.3
 Visible local dashboard and journal replace redundant empty subprocess console. Desktop shortcut installed for current user. Direct read-only Kryptex API queries once/minute, no credentials. Pool hashrate is H/s converted to TH/s; local log TH/s parsed. Balance change estimate for whole wallet only after 15 min and positive growth; reset after balance decreases or address change. EUR price, tariff and whole PC wattage are manual; no fake defaults, no revenue guarantee. No change to 60 minute, temperature or owner consent safeguards. CI validates parser and installer; no live GPU test. User reported v0.1.2 working at 45.91 TH/s, 99.9 W GPU, 55 C; pool online but no accepted shares at initial check.
+
+
+## 0.1.4
+Immediate estimate from local TH/s, Kryptex network hashrate/reward/block time/PPS+ fee, and upstream SRBMiner 2% PearlHash fee (README). Automatic EUR from CoinGecko id pearl-2, verified live response, manual override. Forecast for local worker not whole wallet. Separate unpaid confirmed/pending and total, threshold progress and count of payout records; no unverified lifetime payout total. Cost and net use user's whole PC watts/tariff, retained on upgrade. Unknown/stale data yields blank, no invented revenue. Live APIs verified server-side; formula fixtures and install tested by CI; no GPU mining on CI. No automatic updates or remote mining commands.

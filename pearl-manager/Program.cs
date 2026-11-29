@@ -10,7 +10,7 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.3";
+    internal const string Version = "0.1.4";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
@@ -52,7 +52,7 @@ internal static class Program
                 try{ParseTemperature(bad);return 4;}catch(FormatException){}
             }
             if(!SecurityBlocked(new System.ComponentModel.Win32Exception(225))||!SecurityBlocked(new IOException("blocked",unchecked((int)0x800700E1u))))return 5;
-            if(!DashboardSelfTest.Run())return 6;
+            if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest())return 6;
             return 0;
         }
         ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
@@ -92,17 +92,17 @@ internal sealed partial class Manager : Form {
         poolTimer.Tick+=async(_,_)=>await RefreshPool();poolTimer.Start();
         refreshPool.Click+=async(_,_)=>await RefreshPool();
         wallet.TextChanged+=(_,_)=>ResetPoolView();
-        price.ValueChanged+=(_,_)=>RenderForecast();tariff.ValueChanged+=(_,_)=>RenderForecast();pcWatts.ValueChanged+=(_,_)=>RenderForecast();
+        price.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};tariff.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};pcWatts.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};
         FormClosing+=(_,e)=>{poolTimer.Stop();timer.Stop();if(!StopMining("Закрытие программы.")){e.Cancel=true;MessageBox.Show(this,"Не удалось остановить майнер. Завершите его через Диспетчер задач.");}};
     }
 
-    record Settings(string Wallet,string Worker);
+    record Settings(string Wallet,string Worker,decimal Tariff=0,decimal PcWatts=0,decimal ManualPrice=0);
     void LoadSettings(){
         worker.Text="pc-"+Guid.NewGuid().ToString("N")[..10];
         try{
             if(!File.Exists(SettingsFile))return;
             var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsFile));
-            if(s!=null){if(Program.ValidAddress(s.Wallet))wallet.Text=s.Wallet;if(Program.ValidWorker(s.Worker))worker.Text=s.Worker;}
+            if(s!=null){if(Program.ValidAddress(s.Wallet))wallet.Text=s.Wallet;if(Program.ValidWorker(s.Worker))worker.Text=s.Worker;tariff.Value=Math.Clamp(s.Tariff,0,tariff.Maximum);pcWatts.Value=Math.Clamp(s.PcWatts,0,pcWatts.Maximum);price.Value=Math.Clamp(s.ManualPrice,0,price.Maximum);}
         }catch(Exception e){Add("Настройки: "+e.Message);}
     }
     void SaveSettings(){
@@ -112,7 +112,7 @@ internal sealed partial class Manager : Form {
             if(address.Length!=0&&!Program.ValidAddress(address))return;
             Directory.CreateDirectory(data);
             string tmp=SettingsFile+".tmp";
-            File.WriteAllText(tmp,JsonSerializer.Serialize(new Settings(address,worker.Text.Trim())));
+            File.WriteAllText(tmp,JsonSerializer.Serialize(new Settings(address,worker.Text.Trim(),tariff.Value,pcWatts.Value,price.Value)));
             File.Move(tmp,SettingsFile,true);
         }catch(Exception e){Add("Сохранение: "+e.Message);}
     }
@@ -219,7 +219,7 @@ internal sealed partial class Manager : Form {
             if(!p.Start()){p.Dispose();throw new InvalidOperationException("Не удалось запустить майнер");}
             miner=p;
             p.BeginOutputReadLine();p.BeginErrorReadLine();
-            deadline=DateTime.UtcNow.AddHours(1);sessionStart=DateTime.UtcNow;sessionRate=null;localRate.Text="—";state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
+            deadline=DateTime.UtcNow.AddHours(1);sessionStart=DateTime.UtcNow;sessionRate=null;localRateAt=DateTime.MinValue;localRate.Text="—";RenderForecast();state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
             Add("Запущено по подтверждению владельца. Получатель: "+address+" / "+name);
         }catch(Exception e){Add(Program.SecurityBlocked(e)?"Windows заблокировала майнер. Запуск отменён. Не отключайте защиту.":e.Message);StopMining("Ошибка запуска.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
@@ -245,6 +245,6 @@ internal sealed partial class Manager : Form {
             catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
+        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;localRateAt=DateTime.MinValue;RenderForecast();wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
     }
 }
