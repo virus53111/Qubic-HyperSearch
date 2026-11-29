@@ -9,7 +9,8 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.0";
+    internal const string Version = "0.1.1";
+    internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";
     internal const string EngineName = "qpow-cuda-windows-x86_64.exe";
@@ -56,6 +57,7 @@ internal static class Program
                 try{ParseGpu(bad);return 3;}catch(FormatException){}
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
+            if(!VerifiedDownloads.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
@@ -108,15 +110,15 @@ internal sealed class Manager : Form
 {
     readonly TextBox wallet=new(){Width=470,Text=Program.DefaultWallet,MaxLength=80};
     readonly TextBox worker=new(){Width=240,MaxLength=32};
-    readonly TextBox engine=new(){Width=470,ReadOnly=true,PlaceholderText="Выберите проверяемый официальный qpow-cuda EXE"};
+    readonly TextBox engine=new(){Width=470,ReadOnly=true,PlaceholderText="Ядро будет загружено при первом запуске"};
     readonly RichTextBox log=new(){Dock=DockStyle.Fill,ReadOnly=true,BackColor=Color.FromArgb(21,27,30),ForeColor=Color.Gainsboro,Font=new Font("Consolas",10)};
     readonly Label state=new(){AutoSize=true,Text="Остановлен"};
     readonly Label telemetry=new(){AutoSize=true,Text="GPU: —"};
     readonly Label stats=new(){AutoSize=true,Text="Хешрейт: — | Accepted: — | Rejected: —"};
     readonly Button start=new(){Text="ПУСК",AutoSize=true};
     readonly Button stop=new(){Text="СТОП",AutoSize=true,Enabled=false};
-    readonly Button choose=new(){Text="Выбрать EXE",AutoSize=true};
-    readonly Button docs=new(){Text="Скачать ядро (официальный сайт)",AutoSize=true};
+    readonly Button choose=new(){Text="Сайт разработчика ядра",AutoSize=true};
+    readonly Button docs=new(){Text="Подготовить ядро",AutoSize=true};
     readonly Button update=new(){Text="Обновление программы",AutoSize=true};
     readonly Button browser=new(){Text="Браузерный майнинг",AutoSize=true};
     readonly Button pool=new(){Text="Статистика пула",AutoSize=true};
@@ -126,6 +128,7 @@ internal sealed class Manager : Form
     bool busy;
     DateTime deadline;
     static readonly string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HyperSearchQuantus");
+    static string EnginePath=>Path.Combine(dir,"engine-v1.0.8",Program.EngineName);
     static string WorkerName(){
         try{
             Directory.CreateDirectory(dir);
@@ -143,6 +146,7 @@ internal sealed class Manager : Form
         Size=new Size(850,700); MinimumSize=new Size(650,620);
         Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(241,246,244);
         worker.Text=WorkerName();
+        engine.Text=File.Exists(EnginePath)?EnginePath:"";
         var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(14)};
         outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -152,18 +156,18 @@ internal sealed class Manager : Form
         top.Controls.Add(Caption("Получатель всех начислений (публичный адрес, виден перед запуском)"));
         top.Controls.Add(wallet);
         top.Controls.Add(Caption("Уникальное имя воркера"));top.Controls.Add(worker);
-        top.Controls.Add(Caption("Официальный CUDA v1.0.8 — скачайте отдельно и выберите файл"));
+        top.Controls.Add(Caption("CUDA v1.0.8 — проверенная загрузка при первом запуске"));
         top.Controls.Add(engine);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true};
         buttons.Controls.AddRange(new Control[]{docs,choose,start,stop,update,browser,pool});
         top.Controls.Add(buttons);top.Controls.Add(state);top.Controls.Add(telemetry);top.Controls.Add(stats);
         top.Controls.Add(Caption("Только локальный запуск. Сессия до 60 мин; лимит GPU ≤110 Вт; стоп при 75 °C."));
         outer.Controls.Add(top,0,0);outer.Controls.Add(log,0,1);Controls.Add(outer);
-        docs.Click+=(_,_)=>Open(Program.Docs);
-        update.Click+=(_,_)=>Open(Program.Updates);
+        docs.Click+=async(_,_)=>await PrepareEngine();
+        update.Click+=async(_,_)=>await UpdateProgram();
         browser.Click+=(_,_)=>Open(Program.Browser);
         pool.Click+=(_,_)=>{if(Program.ValidAddress(wallet.Text.Trim()))Open("https://quantusminer.com/miner?address="+Uri.EscapeDataString(wallet.Text.Trim()));};
-        choose.Click+=(_,_)=>{using var f=new OpenFileDialog{Filter=Program.EngineName+"|"+Program.EngineName,CheckFileExists=true};if(f.ShowDialog(this)==DialogResult.OK)engine.Text=f.FileName;};
+        choose.Click+=(_,_)=>Open(Program.Docs);
         start.Click+=async(_,_)=>await StartMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
@@ -184,6 +188,55 @@ internal sealed class Manager : Form
         var bad=Regex.Match(s,@"\brejected=(\d+)");
         if(rate.Success&&ok.Success&&bad.Success)
             stats.Text="Хешрейт: "+rate.Groups[1].Value+" MH/s | Accepted: "+ok.Groups[1].Value+" | Rejected: "+bad.Groups[1].Value;
+    }
+    async Task EnsureEngine()
+    {
+        if(File.Exists(EnginePath)){engine.Text=EnginePath;return;}
+        string folder=Path.GetDirectoryName(EnginePath)!;
+        Directory.CreateDirectory(folder);
+        string temporary=Path.Combine(folder,"download-"+Guid.NewGuid().ToString("N")+".tmp");
+        state.Text="Загрузка официального CUDA-ядра…";
+        try
+        {
+            await VerifiedDownloads.DownloadAsync(Program.EngineUrl,temporary,Program.EngineHash,200_000_000,null,progress=>state.Text=progress);
+            File.Move(temporary,EnginePath,false);
+            engine.Text=EnginePath;
+            Add("CUDA-ядро получено с сайта пула; SHA-256 совпала.");
+        }
+        finally{try{File.Delete(temporary);}catch{}}
+    }
+    async Task PrepareEngine()
+    {
+        if(busy||miner!=null)return;
+        if(MessageBox.Show(this,"Загрузить официальный CUDA-майнер Quantus Pool v1.0.8 и проверить SHA-256? Майнинг не будет запущен.","Подготовка ядра",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        busy=true;SetControls(false);
+        try{await EnsureEngine();Add("Ядро подготовлено. Для майнинга нажмите ПУСК.");}
+        catch(Exception e){Add("Загрузка отменена: "+e.Message+". Не отключайте защиту Windows.");}
+        finally{state.Text="Остановлен";busy=false;SetControls(false);}
+    }
+    async Task UpdateProgram()
+    {
+        if(busy||miner!=null)return;
+        busy=true;SetControls(false);
+        try
+        {
+            state.Text="Проверка обновлений…";
+            var release=await VerifiedDownloads.FindUpdateAsync();
+            if(release==null){Add("Новых версий нет.");return;}
+            if(MessageBox.Show(this,"Доступна версия "+release.Version+". Загрузить проверенный установщик и открыть обычный мастер установки? Майнинг не запускается автоматически.","Обновление",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            string folder=Path.Combine(dir,"updates");Directory.CreateDirectory(folder);
+            string temp=Path.Combine(folder,"download-"+Guid.NewGuid().ToString("N")+".tmp");
+            string target=Path.Combine(folder,"HyperSearchQuantus-Setup-"+release.Version+".exe");
+            try
+            {
+                await VerifiedDownloads.DownloadAsync(release.Url,temp,release.Hash,250_000_000,release.Size,p=>state.Text=p);
+                File.Move(temp,target,true);
+                Process.Start(new ProcessStartInfo(target){UseShellExecute=true});
+                Add("Мастер установки открыт.");
+                busy=false;Close();
+            }finally{try{File.Delete(temp);}catch{}}
+        }catch(Exception e){Add("Обновление отменено: "+e.Message+". Не отключайте защиту Windows.");}
+        finally{busy=false;if(!IsDisposed){state.Text="Остановлен";SetControls(false);}}
     }
     void ShowGpu(Program.Gpu g)=>telemetry.Text=$"{g.Name} | {g.Temp:0.0} °C | {g.Watts:0.0} W | лимит {g.Limit:0} W | драйвер {g.Driver}";
     static async Task<Program.Gpu> ReadGpu()
@@ -210,20 +263,19 @@ internal sealed class Manager : Form
         try{
             var address=wallet.Text.Trim();var name=worker.Text.Trim();
             var arguments=Program.Args(address,name);
-            if(!File.Exists(engine.Text)||!string.Equals(Path.GetFileName(engine.Text),Program.EngineName,StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Сначала скачайте официальный CUDA EXE со страницы пула и выберите файл.");
             foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Program.EngineName))){p.Dispose();throw new InvalidOperationException("CUDA майнер уже работает. Остановите его.");}
             var g=await ReadGpu();ShowGpu(g);
             if(!Program.Safe(g,true))throw new InvalidOperationException("Старт запрещён: требуется драйвер 580+, GPU до 60 °C, установленный лимит до 110 Вт и мощность до 125 Вт.");
+            if(MessageBox.Show(this,"Начать добычу QTC на этом компьютере?\n\nВсе начисления: "+address+"\nВоркер: "+name+"\n\nПри первом запуске официальный CUDA-майнер будет загружен с сайта Quantus Pool и проверен. Подтвердите разрешение владельца устройства. Майнинг расходует электричество и может быть убыточным. Закройте браузерный майнер. СТОП доступен всегда. Сессия до 60 минут.","Подтверждение майнинга",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            await EnsureEngine();
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await using var stream=new FileStream(engine.Text,FileMode.Open,FileAccess.Read,FileShare.Read);
+            await using var stream=new FileStream(EnginePath,FileMode.Open,FileAccess.Read,FileShare.Read);
             if(stream.Length<=0||stream.Length>200_000_000)throw new IOException("Недопустимый размер ядра.");
             var hash=Convert.ToHexString(await SHA256.HashDataAsync(stream,timeout.Token)).ToLowerInvariant();
-            if(hash!=Program.EngineHash)throw new IOException("SHA-256 не совпадает с опубликованным v1.0.8. Запуск запрещён.");
-            if(MessageBox.Show(this,"Начать добычу QTC на этом компьютере?\n\nВсе начисления: "+address+"\nВоркер: "+name+"\n\nПодтвердите разрешение владельца устройства. Майнинг расходует электричество и может быть убыточным. Закройте браузерный майнер. СТОП доступен всегда. Сессия до 60 минут.","Подтверждение майнинга",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(hash!=Program.EngineHash)throw new IOException("SHA-256 не совпадает. Запуск запрещён.");
             g=await ReadGpu();ShowGpu(g);
             if(!Program.Safe(g,true))throw new IOException("Условия безопасного старта изменились.");
-            var psi=new ProcessStartInfo(engine.Text){WorkingDirectory=Path.GetDirectoryName(engine.Text)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            var psi=new ProcessStartInfo(EnginePath){WorkingDirectory=Path.GetDirectoryName(EnginePath)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(var arg in arguments)psi.ArgumentList.Add(arg);
             job=new LifetimeJob();
             var process=new Process{StartInfo=psi};
