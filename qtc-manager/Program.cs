@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.13";
+    internal const string Version = "0.1.14";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -102,6 +102,15 @@ internal sealed class LifetimeJob: IDisposable
     [DllImport("kernel32.dll",SetLastError=true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool AssignProcessToJobObject(SafeFileHandle h,IntPtr process);
+    [StructLayout(LayoutKind.Sequential)] struct CpuRate { public uint ControlFlags,CpuRateValue; }
+    [DllImport("kernel32.dll",EntryPoint="SetInformationJobObject",SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetCpuRate(SafeFileHandle h,int cls,ref CpuRate data,uint size);
+    public void LimitCpu(uint rate){
+        if(rate<1||rate>10000)throw new ArgumentOutOfRangeException(nameof(rate));
+        var v=new CpuRate{ControlFlags=0x1|0x4,CpuRateValue=rate};
+        if(!SetCpuRate(handle,15,ref v,(uint)Marshal.SizeOf<CpuRate>()))throw new IOException("Windows не смог ограничить нагрузку CPU. Запуск без датчика отменён.",new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+    }
     readonly SafeFileHandle handle;
     public LifetimeJob()
     {
@@ -291,7 +300,7 @@ internal sealed partial class Manager : Form
             if(current.HasExited){StopMining("Ядро завершилось.");return;}
             var g=await ReadGpu();if(miner!=current||IsDisposed)return;ShowGpu(g);
             if(!Program.Safe(g,false)){StopMining("Защитная остановка: температура, мощность, драйвер или лимит.");return;}
-            if(activeCoin=="TRAI"){var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;if(!CpuMonitor.Safe(cpu,false)||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}CpuMonitor.Write(traiWebProfile,cpu!.Value,g);}
+            if(activeCoin=="TRAI"){var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;if((traiCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}if(!traiCpuRequired&&(!traiDeadline.HasValue||DateTimeOffset.UtcNow>=traiDeadline.Value)){StopMining("Лимит 15 минут без датчика CPU. Дай ПК остыть.");return;}CpuMonitor.Write(traiWebProfile,cpu,g,traiCpuRequired,traiDeadline);}
         }catch{if(miner==current)StopMining("Потерян контроль телеметрии.");}
         finally{busy=false;if(!IsDisposed)SetControls(miner!=null);}
     }

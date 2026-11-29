@@ -31,7 +31,7 @@ internal sealed class TraiWindow : Form
         var top=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4};
         top.Controls.Add(new Label{Text=mode=="hybrid"?"HYBRID: слева CPU WASM, справа GPU WebGPU. Укажи разные имена воркеров (PC-CPU / PC-GPU).":"TRAI • "+mode.ToUpperInvariant()+" — выбери указанный режим на странице и нажми Start mining.",AutoSize=true,ForeColor=Color.White},0,0);
         top.Controls.Add(new TextBox{ReadOnly=true,Text=address,Dock=DockStyle.Fill},0,1);
-        top.Controls.Add(status,0,2);status.Text="Не запущен. Датчики CPU/GPU обязательны.";top.Controls.Add(temps,0,3);
+        top.Controls.Add(status,0,2);status.Text="Не запущен. Проверь режим и адрес.";top.Controls.Add(temps,0,3);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill};
         var copy=new Button{Text="Копировать адрес TRAI",AutoSize=true};copy.Click+=(_,_)=>{try{Clipboard.SetText(address);status.Text="Адрес скопирован. Вставь и проверь его в Mining address.";}catch{status.Text="Скопируй адрес из поля выше.";}};
         var stop=new Button{Text="СТОП / закрыть TRAI",AutoSize=true};stop.Click+=(_,_)=>Close();
@@ -39,7 +39,7 @@ internal sealed class TraiWindow : Form
         var panes=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=views.Length,RowCount=1};for(int i=0;i<views.Length;i++){panes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/views.Length));panes.Controls.Add(views[i],i,0);}
         layout.Controls.Add(top,0,0);layout.Controls.Add(buttons,0,1);layout.Controls.Add(panes,0,2);Controls.Add(layout);
         load.Click+=async(_,_)=>await LoadMiner();
-        parentWatch.Tick+=(_,_)=>{try{using var p=Process.GetProcessById(parentId);if(p.HasExited){Close();return;}var s=CpuMonitor.Latest(profile);if(s==null){Close();return;}temps.Text=$"CPU {s.Cpu:0.0} °C  |  GPU {s.Gpu:0.0} °C  |  GPU {s.GpuWatts:0.0} W  |  защита активна";}catch{Close();}};
+        parentWatch.Tick+=(_,_)=>{try{using var p=Process.GetProcessById(parentId);if(p.HasExited){Close();return;}var s=CpuMonitor.Latest(profile);if(s==null){Close();return;}temps.Text=(s.Cpu.HasValue?$"CPU {s.Cpu:0.0} °C":"CPU: — (нет датчика)")+$"  |  GPU {s.Gpu:0.0} °C  |  GPU {s.GpuWatts:0.0} W"+(s.CpuRequired?"  |  защита CPU/GPU":"  |  GPU-защита · CPU до 50% · сеанс до "+s.Deadline!.Value.ToLocalTime().ToString("HH:mm"));}catch{Close();}};
         Shown+=(_,_)=>{parentWatch.Start();};
         FormClosing+=(_,_)=>{parentWatch.Stop();foreach(var v in views)try{v.Dispose();}catch{}};
     }
@@ -66,25 +66,29 @@ internal sealed class TraiWindow : Form
 internal sealed partial class Manager
 {
     string? traiWebProfile;
+    bool traiCpuRequired;
+    DateTimeOffset? traiDeadline;
     async Task StartTraiEmbedded(string address){
         if(busy||miner!=null||!TraiWindow.ValidAddress(address))return;
         busy=true;SetControls(false);
         try{
             foreach(var name in new[]{Path.GetFileNameWithoutExtension(Program.EngineName),"cryptix-miner","tenrai-miner"})
                 foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает. Останови его.");}
-            var g=await ReadGpu();ShowGpu(g);var cpu=await RefreshCpu();if(!CpuMonitor.Safe(cpu,true))throw new InvalidOperationException("Нужен работающий датчик CPU ≤75 °C. Запусти официальный LibreHardwareMonitor с поддержкой датчиков CPU. Защиту Windows не отключай.");
+            var g=await ReadGpu();ShowGpu(g);var cpu=await RefreshCpu();if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))throw new InvalidOperationException("CPU слишком горячий: старт только при ≤75 °C.");
+            traiCpuRequired=cpu.HasValue;
             if(!Program.Safe(g,true))throw new InvalidOperationException("Старт запрещён: NVIDIA GPU ≤60 °C, лимит ≤110 Вт, мощность ≤125 Вт, драйвер 580+.");
-            if(MessageBox.Show(this,"Открыть официальный TRAI-майнер в отдельном окне HyperSearch (WebGPU/WASM, не нативный CUDA)?\n\nПолучатель: "+address+"\nПроверь адрес внутри майнера перед Start. Закрой другие майнеры. Подтверди разрешение владельца устройства. Электричество оплачивает владелец, доход не гарантирован. Защита NVIDIA и CPU активна; стоп при CPU ≥85 °C или потере датчика. Для HYBRID вручную запусти CPU слева, GPU справа; не запускай два GPU-майнера.\nСТОП в HyperSearch закрывает весь этот сеанс.","Подтверждение TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            g=await ReadGpu();ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||!CpuMonitor.Safe(cpu,true))throw new IOException("Условия безопасного старта изменились.");
+            if(MessageBox.Show(this,"Открыть официальный TRAI-майнер в отдельном окне HyperSearch (WebGPU/WASM, не нативный CUDA)?\n\nПолучатель: "+address+"\nПроверь адрес внутри майнера перед Start. Закрой другие майнеры. Подтверди разрешение владельца устройства. Электричество оплачивает владелец, доход не гарантирован. Защита NVIDIA активна. Если датчик CPU доступен, стоп при ≥85 °C или его потере. Без датчика CPU: ограничение CPU всего сеанса до 50% и автоматический стоп через 15 минут; температура CPU неизвестна. Для HYBRID вручную запусти CPU слева, GPU справа; не запускай два GPU-майнера.\nСТОП в HyperSearch закрывает весь этот сеанс.","Подтверждение TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            g=await ReadGpu();ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))||(traiCpuRequired&&!cpu.HasValue))throw new IOException("Условия безопасного старта изменились.");
+            traiCpuRequired=cpu.HasValue;traiDeadline=traiCpuRequired?null:DateTimeOffset.UtcNow.AddMinutes(15);
             var executable=Environment.ProcessPath??throw new IOException("Не найден файл HyperSearch.");
-            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);CpuMonitor.Write(traiWebProfile,cpu!.Value,g);
+            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);CpuMonitor.Write(traiWebProfile,cpu,g,traiCpuRequired,traiDeadline);
             var psi=new ProcessStartInfo(executable){UseShellExecute=false};
             foreach(var arg in new[]{"--trai-window",address,Environment.ProcessId.ToString(),session,traiMode.SelectedIndex switch{1=>"gpu",2=>"hybrid",_=>"cpu"}})psi.ArgumentList.Add(arg);
-            activeCoin="TRAI";job=new LifetimeJob();var child=new Process{StartInfo=psi};
+            activeCoin="TRAI";job=new LifetimeJob();if(!traiCpuRequired)job.LimitCpu(5000);var child=new Process{StartInfo=psi};
             try{if(!child.Start())throw new IOException("Не удалось открыть встроенный TRAI.");miner=child;job.Add(child);}
             catch{try{if(!child.HasExited)child.Kill(true);}catch{}if(miner==null)child.Dispose();throw;}
             ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();timer.Start();state.Text="TRAI · окно открыто; запусти майнер внутри";Add("TRAI WebView2: подтверждённый адрес "+address+"; ожидаем ручной Start.");
-        }catch(Exception e){Add("TRAI: "+e.Message);StopMining("Запуск TRAI отменён.");}
+        }catch(Exception e){Add("TRAI: "+e.Message);StopMining("Запуск TRAI отменён.");MessageBox.Show(this,e.Message,"TRAI — не удалось запустить",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{busy=false;SetControls(miner!=null);}
     }
     void CleanTraiProfile(){if(traiWebProfile is string p){traiWebProfile=null;try{Directory.Delete(p,true);}catch{}}}
@@ -92,6 +96,6 @@ internal sealed partial class Manager
         SetMetric(0,"—");SetMetric(3,"—");SetMetric(4,"—");SetMetric(5,"—");SetMetric(7,"—");
         SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"d\.hh\:mm\:ss"):"—");
         estimate.Text="TRAI: реальный локальный хешрейт H/s и shares видны в окне встроенного майнера. На вкладке Выплаты — баланс пула. Рыночная цена неизвестна; прогноз в евро не рассчитывается.";
-        source.Text="WebView2 / официальный Tenrai Browser Miner. Нативное ядро CUDA пока недоступно. Защита CPU/GPU активна. HYBRID: два видимых независимых сеанса, суммарный пул на вкладке выплат.";
+        source.Text="WebView2 / официальный Tenrai Browser Miner. Нативное ядро CUDA пока недоступно. Защита GPU активна. CPU: датчик необязателен; без датчика сеанс ограничен 50% CPU и 15 минутами. HYBRID: два видимых независимых сеанса, суммарный пул на вкладке выплат.";
     }
 }
