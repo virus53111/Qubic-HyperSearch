@@ -9,9 +9,11 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.6";
+    internal const string Version = "0.1.7";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
+    // Public receiving address explicitly provided by campaign owner; editable before launch.
+    internal const string DefaultCpayWallet = "cryptix:qq9dhzunkanvg3c6f98x0e2c76xs9z40u3qunk3kuy5knld4ktyjgj3nax9z8";
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";
     internal const string EngineName = "qpow-cuda-windows-x86_64.exe";
     internal const string EngineHash = "23e75ec94886c1f42787404b2387d796672de41150365b44275bb74f908f2a4b";
@@ -57,6 +59,7 @@ internal static class Program
                 try{ParseGpu(bad);return 3;}catch(FormatException){}
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
+            if(!CryptixEngine.ValidAddress(DefaultCpayWallet))return 6;
             if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest())return 5;
             return 0;
         }
