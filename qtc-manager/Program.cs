@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.9";
+    internal const string Version = "0.1.10";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -61,7 +61,7 @@ internal static class Program
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
             if(!CryptixEngine.ValidAddress(DefaultCpayWallet))return 6;
-            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
@@ -157,7 +157,7 @@ internal sealed partial class Manager : Form
         start.Click+=async(_,_)=>await StartSelectedMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();await RefreshMarket();}};
+        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();_ = RefreshCpayBalance();_ = RefreshCpayMarket();await RefreshMarket();}};
         FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();balanceTimer.Stop();};
         Add("Майнинг не запущен. Перед стартом остановите другие майнеры, включая браузер.");
     }
@@ -170,7 +170,7 @@ internal sealed partial class Manager : Form
         log.AppendText(s+Environment.NewLine);
         log.SelectionStart=log.TextLength;log.ScrollToCaret();
         if(miner==null)return;
-        if(activeCoin=="CPAY"){var cpayRate=CryptixEngine.ParseRate(s);if(cpayRate.HasValue)RecordSample(cpayRate.Value.ToString(CultureInfo.InvariantCulture),"—","—",s);return;}
+        if(activeCoin=="CPAY"){var counts=CryptixStats.ParseShares(s);if(counts!=null){cpayShares=counts;SetMetric(4,counts.Accepted.ToString());SetMetric(5,counts.Rejected.ToString());}var cpayRate=CryptixEngine.ParseRate(s);if(cpayRate.HasValue)RecordSample(cpayRate.Value.ToString(CultureInfo.InvariantCulture),cpayShares?.Accepted.ToString()??"—",cpayShares?.Rejected.ToString()??"—",s);return;}
         var rate=Regex.Match(s,@"([0-9]+(?:\.[0-9]+)?)\s+MH/s",RegexOptions.CultureInvariant);
         var ok=Regex.Match(s,@"\baccepted=(\d+)");
         var bad=Regex.Match(s,@"\brejected=(\d+)");

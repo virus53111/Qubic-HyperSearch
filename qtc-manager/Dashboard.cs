@@ -47,7 +47,7 @@ internal sealed partial class Manager
         state.AutoSize=false;state.Dock=DockStyle.Fill;state.ForeColor=Accent;state.TextAlign=ContentAlignment.MiddleLeft;state.Font=new Font("Segoe UI",11,FontStyle.Bold);root.Controls.Add(state,0,3);
         var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,4);
         var overview=Page("Обзор");var earnings=Page("Доходность");var settings=Page("Настройки");var journal=Page("Журнал");
-        var balances=Page("Баланс QTC");var multi=Page("Кошельки");tabs.TabPages.AddRange(new[]{overview,multi,balances,earnings,settings,journal});BuildBalance(balances);BuildMultiMining(multi);
+        var balances=Page("Баланс QTC");var cpay=Page("Баланс CPAY");var multi=Page("Кошельки");tabs.TabPages.AddRange(new[]{overview,multi,balances,cpay,earnings,settings,journal});BuildBalance(balances);BuildCpayBalance(cpay);BuildMultiMining(multi);
         var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3};main.RowStyles.Add(new RowStyle(SizeType.Absolute,210));main.RowStyles.Add(new RowStyle(SizeType.Absolute,48));main.RowStyles.Add(new RowStyle(SizeType.Percent,100));overview.Controls.Add(main);
         var tiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=2};
         for(int i=0;i<4;i++)tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
@@ -85,7 +85,7 @@ internal sealed partial class Manager
         settings.Controls.Add(cfg);journal.Controls.Add(log);log.Dock=DockStyle.Fill;
         Controls.Add(root);RefreshCoinControls();
         LoadEconomy();foreach(var n in new[]{tariff,pcWatts,manualPrice}){n.BackColor=PanelColor;n.ForeColor=Ink;n.ValueChanged+=(_,_)=>{SaveEconomy();RenderEstimate();};}
-        marketTimer.Tick+=async(_,_)=>await RefreshMarket();displayTimer.Tick+=(_,_)=>RenderEstimate();ResumeLayout();
+        marketTimer.Tick+=async(_,_)=>{await Task.WhenAll(RefreshMarket(),RefreshCpayMarket());};displayTimer.Tick+=(_,_)=>RenderEstimate();ResumeLayout();
     }
     record Economy(decimal Tariff,decimal Watts,decimal Price);
     string EconomyFile=>Path.Combine(dir,"economy.json");
@@ -113,14 +113,7 @@ internal sealed partial class Manager
     void RenderEstimate()
     {
         if(IsDisposed)return;
-        if(activeCoin=="CPAY"){
-            bool live=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
-            if(!live)SetMetric(0,"—");
-            SetMetric(3,live&&wattsNow>0?(rateNow!.Value/wattsNow!.Value).ToString("0.00"):"—");
-            SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"d\.hh\:mm\:ss"):"—");SetMetric(7,"—");
-            estimate.Text="CPAY: расчёт доступен в Multi Mining на сайте. Прогноз QTC к CPAY не применяется. Shares и баланс CPAY проверяйте в официальном пуле.";
-            source.Text="Данные хешрейта CPAY из официального ядра; температура и мощность из nvidia-smi.";return;
-        }
+        if(activeCoin=="CPAY"){RenderCpayEstimate();return;}
         bool fresh=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
         if(!fresh)SetMetric(0,"—");
         SetMetric(3,fresh&&wattsNow>0?(rateNow!.Value/wattsNow!.Value).ToString("0.00"):"—");

@@ -104,20 +104,20 @@ internal sealed partial class Manager
                 foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает.");}
             var g=await ReadGpu();ShowGpu(g);
             if(!Program.Safe(g,true))throw new InvalidOperationException("Требуется одна NVIDIA GPU с драйвером 580+, лимитом ≤110 Вт, температурой ≤60 °C.");
-            if(MessageBox.Show(this,"Экспериментальный CPAY CUDA: запустить на этом ПК?\nПолучатель: "+address+"\nПул Cryptix PPLNS, комиссия пула 1%, возможны дополнительные комиссии. При первом запуске загрузится официальный архив 0.2.10, проверяемый SHA-256. CPU и OpenCL отключены. Закрой другие майнеры. СТОП и температурная защита сохранены. Доход не гарантирован.","Подтверждение CPAY",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"CPAY CUDA (проверен на RTX 3060): запустить на этом ПК?\nПолучатель: "+address+"\nПул Cryptix PPLNS, комиссия пула 1%, возможны дополнительные комиссии. При первом запуске загрузится официальный архив 0.2.10, проверяемый SHA-256. CPU и OpenCL отключены. Закрой другие майнеры. СТОП и температурная защита сохранены. Доход не гарантирован.","Подтверждение CPAY",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             state.Text="Проверка официального ядра CPAY…";
             string exe=await PrepareCryptix();
             g=await ReadGpu();ShowGpu(g);if(!Program.Safe(g,true))throw new IOException("Условия безопасного старта изменились.");
             var psi=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(var arg in args)psi.ArgumentList.Add(arg);
-            activeCoin="CPAY";job=new LifetimeJob();var process=new Process{StartInfo=psi};
+            activeCoin="CPAY";cpayShares=null;job=new LifetimeJob();var process=new Process{StartInfo=psi};
             process.OutputDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};
             process.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};
             try{if(!process.Start())throw new IOException("Не удалось запустить CPAY.");miner=process;job.Add(process);}
             catch{try{if(!process.HasExited)process.Kill(true);}catch{}if(miner==null)process.Dispose();throw;}
             ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();
             process.BeginOutputReadLine();process.BeginErrorReadLine();
-            state.Text="Майнинг CPAY · экспериментальный CUDA";Add("Архив SHA-256 проверен; получатель "+address);
+            state.Text="Майнинг CPAY · CUDA";Add("Архив SHA-256 проверен; получатель "+address);
             timer.Start();
         }catch(Exception e){Add("CPAY: "+e.Message+". Не отключайте защиту Windows.");StopMining("Запуск CPAY отменён.");}
         finally{busy=false;SetControls(miner!=null);}
