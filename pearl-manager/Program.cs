@@ -10,7 +10,7 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.4";
+    internal const string Version = "0.1.5";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
@@ -52,7 +52,7 @@ internal static class Program
                 try{ParseTemperature(bad);return 4;}catch(FormatException){}
             }
             if(!SecurityBlocked(new System.ComponentModel.Win32Exception(225))||!SecurityBlocked(new IOException("blocked",unchecked((int)0x800700E1u))))return 5;
-            if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest())return 6;
+            if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest()||!FleetModel.SelfTest())return 6;
             return 0;
         }
         ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
@@ -80,17 +80,20 @@ internal sealed partial class Manager : Form {
     DateTime deadline;
     public Manager() {
         BuildDashboard();
+        updateButton.Click+=async(_,_)=>await UpdateProgram();
+        exportButton.Click+=(_,_)=>ExportWallet();
+        importButton.Click+=async(_,_)=>await ImportWallet();
         choose.Click+=(_,_)=>{using var f=new OpenFileDialog{Filter="SRBMiner-MULTI.exe|SRBMiner-MULTI.exe",CheckFileExists=true};if(f.ShowDialog(this)==DialogResult.OK)exe.Text=f.FileName;};
         LoadSettings();
         var installed=FindEngine();if(installed!=null)exe.Text=installed;
         wallet.Leave+=(_,_)=>SaveSettings();worker.Leave+=(_,_)=>SaveSettings();
         download.Click+=async(_,_)=>await DownloadEngine();
-        Shown+=async(_,_)=>{try{gpu.Text="NVIDIA: "+await QueryGpu("name");}catch{gpu.Text="NVIDIA: не обнаружена";}await RefreshPool();};
+        Shown+=async(_,_)=>{try{gpu.Text="NVIDIA: "+await QueryGpu("name");}catch{gpu.Text="NVIDIA: не обнаружена";}await RefreshPool();await RefreshCandles();};
         start.Click+=async(_,_)=>await StartMining();
         stop.Click+=(_,_)=>StopMining("Остановлено владельцем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        poolTimer.Tick+=async(_,_)=>await RefreshPool();poolTimer.Start();
-        refreshPool.Click+=async(_,_)=>await RefreshPool();
+        poolTimer.Tick+=async(_,_)=>{await RefreshPool();await RefreshCandles();};poolTimer.Start();
+        refreshPool.Click+=async(_,_)=>{await RefreshPool();await RefreshCandles();};
         wallet.TextChanged+=(_,_)=>ResetPoolView();
         price.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};tariff.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};pcWatts.ValueChanged+=(_,_)=>{RenderForecast();SaveSettings();};
         FormClosing+=(_,e)=>{poolTimer.Stop();timer.Stop();if(!StopMining("Закрытие программы.")){e.Cancel=true;MessageBox.Show(this,"Не удалось остановить майнер. Завершите его через Диспетчер задач.");}};
@@ -121,7 +124,7 @@ internal sealed partial class Manager : Form {
         return Directory.EnumerateFiles(EngineDir,"SRBMiner-MULTI.exe",SearchOption.AllDirectories).SingleOrDefault();
     }
     async Task DownloadEngine(){
-        if(miner!=null||checking)return;
+        if(miner!=null||checking||updating)return;
         if(MessageBox.Show(this,"Загрузить официальный SRBMiner-MULTI 3.9.1 с GitHub (39 МБ)?\nБудет проверена SHA-256. Майнинг сам не запустится.","Загрузка майнера",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         checking=true;download.Enabled=start.Enabled=choose.Enabled=false;
         string stage=Path.Combine(data,"download-"+Guid.NewGuid().ToString("N"));
@@ -169,7 +172,7 @@ internal sealed partial class Manager : Form {
     }
 
     Button Link(string label,string url){var b=new Button{Text=label,AutoSize=true};b.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){Add(e.Message);}};return b;}
-    void Add(string s){if(IsDisposed||Disposing)return;if(InvokeRequired){try{BeginInvoke((Action)(()=>Add(s)));}catch{}return;}if(log.TextLength>160000)log.Clear();log.AppendText(s+Environment.NewLine);if(miner!=null)ReadMinerLine(s);}
+    void Add(string s){if(IsDisposed||Disposing)return;if(InvokeRequired){try{BeginInvoke((Action)(()=>Add(s)));}catch{}return;}if(log.TextLength>160000)log.Clear();log.AppendText(s+Environment.NewLine);AddEvent(s);if(miner!=null)ReadMinerLine(s);}
     static async Task<string> QueryGpu(string field){
         // NVIDIA tool must be present in PATH; no downloads or driver changes.
         var system=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
@@ -189,7 +192,7 @@ internal sealed partial class Manager : Form {
     }
     static async Task<decimal> Temperature()=>Program.ParseTemperature(await QueryGpu("temperature.gpu"));
     async Task StartMining(){
-        if(miner!=null||checking)return;
+        if(miner!=null||checking||updating)return;
         if(!Program.ValidAddress(wallet.Text.Trim().ToLowerInvariant())||!Program.ValidWorker(worker.Text.Trim())){Add("Введите публичный адрес PRL и корректное имя воркера.");return;}
         if(!File.Exists(exe.Text)){
             // User-initiated standard download only; failed/blocked downloads never retry or launch.
@@ -219,7 +222,7 @@ internal sealed partial class Manager : Form {
             if(!p.Start()){p.Dispose();throw new InvalidOperationException("Не удалось запустить майнер");}
             miner=p;
             p.BeginOutputReadLine();p.BeginErrorReadLine();
-            deadline=DateTime.UtcNow.AddHours(1);sessionStart=DateTime.UtcNow;sessionRate=null;localRateAt=DateTime.MinValue;localRate.Text="—";RenderForecast();state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
+            deadline=DateTime.UtcNow.AddHours(1);sessionStart=DateTime.UtcNow;sessionRate=null;localRateAt=DateTime.MinValue;localRate.Text="—";RenderForecast();state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=importButton.Enabled=updateButton.Enabled=false;stop.Enabled=true;timer.Start();
             Add("Запущено по подтверждению владельца. Получатель: "+address+" / "+name);
         }catch(Exception e){Add(Program.SecurityBlocked(e)?"Windows заблокировала майнер. Запуск отменён. Не отключайте защиту.":e.Message);StopMining("Ошибка запуска.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
@@ -245,6 +248,6 @@ internal sealed partial class Manager : Form {
             catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;localRateAt=DateTime.MinValue;RenderForecast();wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
+        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;localRateAt=DateTime.MinValue;RenderForecast();wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=importButton.Enabled=updateButton.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
     }
 }

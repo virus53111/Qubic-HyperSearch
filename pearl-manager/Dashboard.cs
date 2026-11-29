@@ -66,13 +66,15 @@ internal sealed partial class Manager {
         root.Controls.Add(fields);
         var buttons=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0,8,0,6)};
         StyleButton(start,true);StyleButton(stop);StyleButton(download);StyleButton(refreshPool);
-        foreach(var b in new[]{start,stop,download,refreshPool,Link("Веб-панель",Program.Panel),Link("Пул",Program.PoolPage),Link("Калькулятор PRL",Program.PoolPage+"/mining-calculator")}){if(b!=start)StyleButton(b);buttons.Controls.Add(b);}
+        foreach(var b in new[]{start,stop,download,refreshPool,updateButton,exportButton,importButton,Link("Веб-панель",Program.Panel),Link("Пул",Program.PoolPage),Link("Калькулятор PRL",Program.PoolPage+"/mining-calculator")}){if(b!=start)StyleButton(b);buttons.Controls.Add(b);}
         root.Controls.Add(buttons);state.ForeColor=Accent;gpu.ForeColor=Muted;root.Controls.Add(state);root.Controls.Add(gpu);
+        root.Controls.Add(MarketAndEvents());
         root.Controls.Add(RowCards(("Локальный хешрейт",localRate),("GPU / температура",gpuTemp),("GPU / мощность",power),("Время сессии",elapsed)));
         root.Controls.Add(RowCards(("Воркеры онлайн",online),("Принято / отклонено¹",shares),("Подтв. баланс PRL¹",balance),("Хешрейт пула 30м¹",poolRate)));
         root.Controls.Add(poolStatus);root.Controls.Add(Caption("¹ Данные Kryptex: решения и хешрейт текущего воркера, баланс и онлайн — всего кошелька."));
         root.Controls.Add(RowCards(("На пуле всего · PRL",accrued),("Ожидает подтверждения · PRL",pending),("Выплаты · записей",paid),("До выплаты · PRL",payout)));
         root.Controls.Add(payoutBar);root.Controls.Add(payoutNote);
+        root.Controls.Add(FleetPanel());
         root.Controls.Add(new Label{Text="ДОХОДНОСТЬ  /  ПРОГНОЗ 24/7",AutoSize=true,ForeColor=Accent,Font=new Font("Segoe UI",13,FontStyle.Bold),Margin=new Padding(0,12,0,4)});
         root.Controls.Add(RowCards(("За час · PRL / €",hour),("За сутки · PRL / €",day),("За 7 дней · PRL / €",week),("За 30 дней · PRL / €",month)));
         root.Controls.Add(RowCards(("Курс PRL · €",priceView),("Электричество / сутки · €",cost),("Чистыми / сутки · €",net)));
@@ -100,7 +102,7 @@ internal sealed partial class Manager {
     }
     static string? Str(JsonElement e,string key)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():null;
     void ResetPoolView(){
-        baseAddress="";baseBalance=null;hourlyRate=null;confirmedBalance=null;payoutThreshold=null;online.Text=shares.Text=balance.Text=poolRate.Text=accrued.Text=pending.Text=paid.Text=payout.Text="—";payoutBar.Value=0;payoutNote.Text="Порог выплаты: —";poolStatus.Text="Пул: обновите статистику.";RenderForecast();
+        ClearFleet();baseAddress="";baseBalance=null;hourlyRate=null;confirmedBalance=null;payoutThreshold=null;online.Text=shares.Text=balance.Text=poolRate.Text=accrued.Text=pending.Text=paid.Text=payout.Text="—";payoutBar.Value=0;payoutNote.Text="Порог выплаты: —";poolStatus.Text="Пул: обновите статистику.";RenderForecast();
     }
     async Task<JsonDocument> FetchPool(string route,string address){
         using var r=await poolHttp.GetAsync("https://pool.kryptex.com/prl/api/"+route+"/"+Uri.EscapeDataString(address));
@@ -121,6 +123,7 @@ internal sealed partial class Manager {
             int active=0;JsonElement mine=default;
             foreach(var row in rows.EnumerateArray()){if(Str(row,"status")=="online")active++;if(Str(row,"worker")==name)mine=row;}
             online.Text=active+" / "+rows.GetArrayLength();
+            ReadFleet(rows);
             var valid=Number(mine,"valid");var stale=Number(mine,"stale");var invalid=Number(mine,"invalid");
             shares.Text=valid.HasValue&&stale.HasValue&&invalid.HasValue?valid.Value.ToString("0")+" / "+(stale.Value+invalid.Value).ToString("0"):"—";
             var hash=Number(mine,"avg_hashrate_30m");poolRate.Text=hash.HasValue?(hash.Value/1000000000000m).ToString("0.00")+" TH/s":"—";
@@ -197,6 +200,7 @@ internal sealed partial class Manager {
         var n=DateTime.UtcNow-marketAt<TimeSpan.FromMinutes(15)?network:null;
         decimal? eur=price.Value>0?price.Value:DateTime.UtcNow-priceAt<TimeSpan.FromMinutes(15)?euroPrice:null;
         priceView.Text=eur.HasValue?eur.Value.ToString("0.0000")+" €":"—";
+        RenderFleetEstimate(n,eur);
         marketStatus.Text=(n!=null?"Сеть "+(n.Hashrate/1000000000000000000m).ToString("0.00")+" EH/s · награда "+n.Reward.ToString("0.00")+" PRL · комиссия "+(n.Fee*100).ToString("0.0")+"% · "+marketAt.ToLocalTime().ToString("HH:mm"):"Данные сети недоступны")+
             " | "+(price.Value>0?"Курс вручную":eur.HasValue?"CoinGecko pearl-2 · "+priceAt.ToLocalTime().ToString("HH:mm"):"Курс недоступен");
         if(pcWatts.Value>0&&tariff.Value>0)cost.Text=(pcWatts.Value*24m/1000m*tariff.Value).ToString("0.00")+" €";

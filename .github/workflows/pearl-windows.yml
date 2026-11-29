@@ -53,8 +53,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'pearl-v0.1.4'
+          $tag = 'pearl-v0.1.5'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Release tag already exists; do not overwrite' }
-          gh release create $tag dist/PearlMiningManager-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Pearl Mining Manager 0.1.4" --notes "Live Pearl network forecast per hour/day/week/month, CoinGecko EUR rate, unpaid balances, payout progress and payout record count; manual electricity/whole-PC inputs retained. No mining or GPU execution in CI. Unsigned installer; local consent and safeguards unchanged." --latest=false
+          gh release create $tag dist/PearlMiningManager-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Pearl Mining Manager 0.1.5" --notes "Local Pearl dashboard: real CoinGecko candles, event feed, read-only pool worker list and total forecast, voluntary public-wallet file import/export, explicit user-initiated update from versioned GitHub release with SHA-256 validation and normal visible installer. No remote commands, no hidden tracking, no auto-start. Unsigned installer; no live GPU test in CI." --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
