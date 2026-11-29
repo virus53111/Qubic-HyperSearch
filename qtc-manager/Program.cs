@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.10";
+    internal const string Version = "0.1.11";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -157,7 +157,7 @@ internal sealed partial class Manager : Form
         start.Click+=async(_,_)=>await StartSelectedMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();_ = RefreshCpayBalance();_ = RefreshCpayMarket();await RefreshMarket();}};
+        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();_ = RefreshCpayBalance();_ = RefreshCpayMarket();_ = RefreshTraiPayout();await RefreshMarket();}};
         FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();balanceTimer.Stop();};
         Add("Майнинг не запущен. Перед стартом остановите другие майнеры, включая браузер.");
     }

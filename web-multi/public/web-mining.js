@@ -52,7 +52,7 @@ async function admin(){
   $('clicks').textContent=d.totals.clicks;
   $('share').textContent=location.origin+'/';
   $('pool').href=d.settings.wallet?'https://quantusminer.com/network?address='+encodeURIComponent(d.settings.wallet):'https://quantusminer.com/';
-  renderSessions(d); void refreshPool(); void refreshCpay();
+  renderSessions(d); void refreshPool(); void refreshCpay(); void refreshTrai();
   $('history').replaceChildren();
   for(const item of d.history){const tr=document.createElement('tr');for(const v of [String(item.day).slice(0,10),item.visits,item.clicks]){const td=document.createElement('td');td.textContent=v;tr.append(td)}$('history').append(tr)}
  }catch(e){$('adminStatus').textContent='Войди через аккаунт владельца Hatchable. '+e.message;}
@@ -98,10 +98,10 @@ async function refreshPool(){
   $('poolRate').textContent=q(Math.round(d.hashrate*100)/100);
   $('poolStatus').textContent='API Quantus · обновлено '+new Date(d.observed).toLocaleTimeString('ru-RU');
   $('progressLabel').textContent='До порога выплаты: '+q(Math.max(0,d.payoutMinimum-d.pending))+' QTC';
-  $('payoutProgress').hidden=false;$('payoutProgress').value=Math.min(1,d.pending/d.payoutMinimum);
+  $('payoutProgress').hidden=false;$('payoutProgress').value=Math.min(1,d.pending/d.payoutMinimum);renderPayout('qtc',d.pending,d.payoutMinimum,d.paid,d.flight);
   renderMonitor(d);
   $('payoutCount').textContent='Записей выплат в ответе пула: '+d.payoutCount+' · воркеров: '+d.workerCount+(d.workerCount>d.workers.length?' (выборка ограничена)':'');
- }catch(e){for(const id of ['pending','flight','paid','shares','poolRate','activeWorkers','totalWorkers','knownWorkers','totalQtc'])$(id).textContent='—';monitorData=null;$('poolWorkers').replaceChildren();$('liveTime').textContent='Пул недоступен';$('payoutProgress').hidden=true;$('progressLabel').textContent='До порога выплаты: —';$('payoutCount').textContent='';$('poolStatus').textContent='Данные пула недоступны; не означает нулевой баланс.'}
+ }catch(e){renderPayout('qtc');for(const id of ['pending','flight','paid','shares','poolRate','activeWorkers','totalWorkers','knownWorkers','totalQtc'])$(id).textContent='—';monitorData=null;$('poolWorkers').replaceChildren();$('liveTime').textContent='Пул недоступен';$('payoutProgress').hidden=true;$('progressLabel').textContent='До порога выплаты: —';$('payoutCount').textContent='';$('poolStatus').textContent='Данные пула недоступны; не означает нулевой баланс.'}
  finally{poolBusy=false}
 }
 $('refreshPool').onclick=refreshPool;
@@ -153,10 +153,31 @@ async function refreshCpay(){
  cpayBusy=true;
  try{const d=await request('/api/cpay-balance');if(location.hash!=='#admin')return;
  const fmt=(n,d=8)=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:d});
- $('cpayPending').textContent=fmt(d.pending);$('cpayPaid').textContent=fmt(d.paid);$('cpayToday').textContent=fmt(d.todayPaid);$('cpayRate').textContent=fmt(d.hashrate/1e6,2);
+ renderPayout('cpay',d.pending,25,d.paid);$('cpayPending').textContent=fmt(d.pending);$('cpayPaid').textContent=fmt(d.paid);$('cpayToday').textContent=fmt(d.todayPaid);$('cpayRate').textContent=fmt(d.hashrate/1e6,2);
  $('cpayStatus').textContent='Cryptix PPLNS · '+new Date(d.observed).toLocaleString('ru-RU')+' · подтверждённые блоки по API: '+d.confirmedBlocks;
  const body=$('cpayWorkers');body.replaceChildren();for(const w of d.workers){const row=document.createElement('tr');for(const v of [w.name,fmt(w.hashrate/1e6,3),fmt(w.sharesPerSecond,4)]){const td=document.createElement('td');td.textContent=v;row.append(td)}body.append(row)}
- }catch{for(const id of ['cpayPending','cpayPaid','cpayToday','cpayRate'])$(id).textContent='—';$('cpayWorkers').replaceChildren();$('cpayStatus').textContent='Пул не вернул свежие данные. Баланс неизвестен.'}finally{cpayBusy=false}
+ }catch{renderPayout('cpay');for(const id of ['cpayPending','cpayPaid','cpayToday','cpayRate'])$(id).textContent='—';$('cpayWorkers').replaceChildren();$('cpayStatus').textContent='Пул не вернул свежие данные. Баланс неизвестен.'}finally{cpayBusy=false}
 }
 $('refreshCpay').onclick=refreshCpay;
 setInterval(refreshCpay,30000);
+function renderPayout(id,pending,min,paid,flight=0){
+ const bar=$(id+'PayBar'),amount=$(id+'PayAmount'),state=$(id+'PayState'),paidLabel=$(id+'PayPaid');
+ const coin=id.toUpperCase(),n=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:12});
+ const known=Number.isFinite(pending)&&pending>=0&&Number.isFinite(min)&&min>0;
+ bar.hidden=!known;amount.textContent=known?n(pending)+' / '+n(min)+' '+coin:'—';
+ paidLabel.textContent='Выплачено: '+(Number.isFinite(paid)?n(paid)+' '+coin:'—');
+ if(!known){bar.value=0;state.textContent='Нет подтверждённых данных';return}
+ bar.value=Math.min(1,pending/min);
+ state.textContent=(pending>=min?'100% · порог достигнут, ожидаем обработку':(pending/min*100).toLocaleString('ru-RU',{maximumFractionDigits:2})+'% · осталось '+n(Math.max(0,min-pending))+' '+coin)+(flight>0?' · в отправке '+n(flight)+' '+coin:'');
+}
+let traiBusy=false;
+async function refreshTrai(){
+ if(traiBusy||location.hash!=='#admin'||$('private').hidden)return;
+ traiBusy=true;try{const d=await request('/api/trai-payout');if(location.hash!=='#admin')return;
+ // No assumed units or default thresholds when pool metadata cannot be verified.
+ $('traiPolicy').textContent=Number.isFinite(d.minimum)?d.minimum.toLocaleString('ru-RU')+' TRAI · цикл '+d.interval+' мин'+(d.enabled?'':' · выплаты отключены'):'Порог и цикл неизвестны';
+ if(d.status==='ok'){renderPayout('trai',d.pending,d.minimum,d.paid);if(!d.enabled)$('traiPayState').textContent+=' · выплаты отключены пулом';}
+ else{renderPayout('trai');$('traiPayState').textContent=d.status==='not_found'?'Адрес ещё не зарегистрирован в пуле':'Баланс пула недоступен';}
+ }catch{renderPayout('trai');$('traiPayState').textContent='Пул недоступен: баланс и порог неизвестны'}finally{traiBusy=false}
+}
+setInterval(refreshTrai,60000);

@@ -31,7 +31,7 @@ internal sealed partial class Manager
         balanceTimer.Tick+=async(_,_)=>await RefreshBalance();wallet.TextChanged+=(_,_)=>ClearBalance("Адрес изменён — обнови данные.");
         ClearBalance("Данные пула ещё не получены. Не баланс блокчейна.");
     }
-    void ClearBalance(string reason){if(IsDisposed)return;foreach(var v in balanceValues)v.Text="—";workerGrid.Rows.Clear();payoutBar.Value=0;balanceThreshold.Text="До порога 0,01 QTC: —";balanceStatus.Text=reason;}
+    void ClearBalance(string reason){if(IsDisposed)return;foreach(var v in balanceValues)v.Text="—";workerGrid.Rows.Clear();payoutBar.Value=0;qtcPayout.Unknown(reason,"Порог 0,01 QTC · цикл 10 мин");balanceThreshold.Text="До порога 0,01 QTC: —";balanceStatus.Text=reason;}
     async Task RefreshBalance(){
         if(balanceBusy||IsDisposed)return;string address=wallet.Text.Trim();if(!Program.ValidAddress(address)){ClearBalance("Некорректный адрес");return;}balanceBusy=true;
         try{
@@ -41,7 +41,7 @@ internal sealed partial class Manager
             if(IsDisposed||wallet.Text.Trim()!=address)return;
             balanceValues[0].Text=d.Pending.ToString("0.############");balanceValues[1].Text=d.Flight.ToString("0.############");balanceValues[2].Text=d.Paid.ToString("0.############");balanceValues[3].Text=d.Shares.ToString("N0");
             balanceThreshold.Text="До порога 0,01 QTC: "+Math.Max(0,PoolBalance.Minimum-d.Pending).ToString("0.############")+" QTC";
-            payoutBar.Value=(int)Math.Clamp(d.Pending/PoolBalance.Minimum*1000m,0,1000);
+            payoutBar.Value=(int)Math.Clamp(d.Pending/PoolBalance.Minimum*1000m,0,1000);qtcPayout.ShowAmount(d.Pending,PoolBalance.Minimum,d.Paid,"Порог 0,01 QTC · цикл 10 мин",d.Flight);
             workerGrid.Rows.Clear();foreach(var w in d.Workers)workerGrid.Rows.Add(w.Name,w.Client,w.Rate.ToString("0.00"),w.Shares,w.Seen.ToLocalTime().ToString("g"));
             balanceStatus.Text="API Quantus · "+d.Observed.ToLocalTime().ToString("HH:mm:ss")+" · воркеров: "+d.WorkerCount+" · записей выплат: "+d.PayoutCount+(d.WorkerCount>d.Workers.Count?" · список ограничен":"")+" · не баланс блокчейна";
         }catch{if(!IsDisposed&&wallet.Text.Trim()==address)ClearBalance("Пул недоступен или адрес не найден — баланс неизвестен.");}

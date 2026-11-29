@@ -56,10 +56,10 @@ internal sealed partial class Manager
         balanceTimer.Tick+=async(_,_)=>await RefreshCpayBalance();
     }
     async Task RefreshCpayBalance(){
-        if(cpayBalanceBusy||IsDisposed)return;var addr=cpayWallet.Text.Trim();if(!CryptixEngine.ValidAddress(addr)){cpayBalanceText.Text="Некорректный адрес CPAY";return;}cpayBalanceBusy=true;
+        if(cpayBalanceBusy||IsDisposed)return;var addr=cpayWallet.Text.Trim();if(!CryptixEngine.ValidAddress(addr)){cpayBalanceText.Text="Некорректный адрес CPAY";cpayPayout.Unknown("Некорректный адрес","Стандарт 25 CPAY · цикл 30 мин");return;}cpayBalanceBusy=true;
         try{using var http=ForecastModel.NewClient();var json=await http.GetStringAsync("https://s2.cryptix-network.org/api/pools/cryptix_group/miners/"+Uri.EscapeDataString(addr));var v=CryptixStats.ParseBalance(json,DateTimeOffset.UtcNow);
-            if(!IsDisposed&&cpayWallet.Text.Trim()==addr)cpayBalanceText.Text=$"Накоплено: {v.Pending:0.########} CPAY\nВыплачено всего: {v.Paid:0.########} CPAY\nВыплачено сегодня: {v.TodayPaid:0.########} CPAY\nХешрейт пула: {v.Rate/1000000m:0.00} MH/s\nПодтверждённые блоки по API: {v.ConfirmedBlocks}\nОбновлено: {v.Observed.ToLocalTime():HH:mm:ss}";
-        }catch{if(!IsDisposed&&cpayWallet.Text.Trim()==addr)cpayBalanceText.Text="Пул не вернул свежие данные. Баланс неизвестен, не ноль.";}finally{cpayBalanceBusy=false;}
+            if(!IsDisposed&&cpayWallet.Text.Trim()==addr){cpayPayout.ShowAmount(v.Pending,25m,v.Paid,"Стандарт 25 CPAY · цикл 30 мин; порог адреса не проверен");cpayBalanceText.Text=$"Накоплено: {v.Pending:0.########} CPAY\nВыплачено всего: {v.Paid:0.########} CPAY\nВыплачено сегодня: {v.TodayPaid:0.########} CPAY\nХешрейт пула: {v.Rate/1000000m:0.00} MH/s\nПодтверждённые блоки по API: {v.ConfirmedBlocks}\nОбновлено: {v.Observed.ToLocalTime():HH:mm:ss}";}
+        }catch{if(!IsDisposed&&cpayWallet.Text.Trim()==addr){cpayBalanceText.Text="Пул не вернул свежие данные. Баланс неизвестен, не ноль.";cpayPayout.Unknown("Баланс неизвестен","Стандарт 25 CPAY · цикл 30 мин");}}finally{cpayBalanceBusy=false;}
     }
     async Task RefreshCpayMarket(){
         if(cpayMarketBusy||IsDisposed)return;cpayMarketBusy=true;
