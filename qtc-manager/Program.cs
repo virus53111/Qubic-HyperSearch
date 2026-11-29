@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.16";
+    internal const string Version = "0.1.17";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -68,7 +68,7 @@ internal static class Program
         if(args.Length==5&&args[0]=="--trai-window"){
             if(!TraiWindow.ValidAddress(args[1])||!int.TryParse(args[2],out var pid)||pid<=0||!Guid.TryParseExact(args[3],"N",out _)||args[4] is not ("cpu" or "gpu" or "hybrid"))return 7;
             try{using var parent=Process.GetProcessById(pid);if(parent.HasExited||!string.Equals(parent.ProcessName,"HyperSearchQuantus",StringComparison.OrdinalIgnoreCase))return 7;}catch{return 7;}
-            Application.Run(new TraiWindow(args[1],pid,args[3],args[4]));return 0;
+            try{Application.Run(new TraiWindow(args[1],pid,args[3],args[4]));return 0;}catch(Exception){return 8;}
         }
         if(args.Length!=0)return 7;
         Application.Run(new Manager());
@@ -300,7 +300,7 @@ internal sealed partial class Manager : Form
         try{
             if(current.HasExited){
                 string reason="Ядро завершилось (код "+current.ExitCode+").";
-                if(activeCoin=="TRAI"&&traiWebProfile!=null){try{reason+=" "+File.ReadAllText(CpuMonitor.ExitPath(traiWebProfile));}catch{}}
+                if(activeCoin=="TRAI"&&traiChannel!=null){try{reason+=" "+(traiChannel.ExitReason()??"Причина дочернего процесса недоступна.");}catch{}}
                 StopMining(reason);return;
             }
             stage="nvidia-smi";
@@ -317,9 +317,9 @@ internal sealed partial class Manager : Form
             if(activeCoin=="TRAI"){
                 traiLastGpuAt=measuredAt;stage="датчик CPU";
                 var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;
-                if((traiCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}
+                if((traiCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))||traiChannel==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}
                 stage="передача телеметрии окну TRAI";
-                await CpuMonitor.WriteAsync(traiWebProfile,cpu,g,traiCpuRequired,measuredAt);
+                traiChannel.Write(cpu,g,traiCpuRequired,measuredAt);
                 if(miner!=current||IsDisposed)return;
                 state.Text="TRAI · окно активно";
             }

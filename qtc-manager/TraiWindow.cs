@@ -20,13 +20,15 @@ internal sealed class TraiWindow : Form
     readonly Button load=new(){Text="Открыть майнер внутри HyperSearch",AutoSize=true};
     bool loading;
     CpuMonitor.Snapshot? lastSnapshot;
-    void CloseWithReason(string reason){CpuMonitor.RecordExit(profile,reason);Close();}
+    readonly TraiTelemetryChannel channel;
+    bool exitRecorded;
+    void CloseWithReason(string reason){exitRecorded=true;channel.RecordExit(reason);Close();}
     internal static bool ValidAddress(string a)=>Regex.IsMatch(a,@"\Atrai1[ac-hj-np-z02-9]{20,170}\z");
     internal static bool AllowedNavigation(string s)=>Uri.TryCreate(s,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.Host=="miner.tenrai-technologies.org"&&u.IsDefaultPort&&string.IsNullOrEmpty(u.UserInfo);
     internal static bool SelfTest()=>ValidAddress(Program.DefaultTraiWallet)&&!ValidAddress("trai1;cmd")&&AllowedNavigation(Origin)&&!AllowedNavigation("https://miner.tenrai-technologies.org.evil.example/")&&!AllowedNavigation("http://miner.tenrai-technologies.org/")&&!AllowedNavigation("https://miner.tenrai-technologies.org:444/");
     internal TraiWindow(string recipient,int parent,string session,string selectedMode){
         mode=selectedMode;views=Enumerable.Range(0,mode=="hybrid"?2:1).Select(_=>new WebView2{Dock=DockStyle.Fill}).ToArray();
-        address=recipient;parentId=parent;profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HyperSearchQuantus","trai-web-"+session);
+        channel=TraiTelemetryChannel.Open(session);address=recipient;parentId=parent;profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HyperSearchQuantus","trai-web-"+session);
         Text="HyperSearch / Tenrai • "+mode.ToUpperInvariant();Size=new Size(mode=="hybrid"?1500:1190,850);MinimumSize=new Size(820,600);BackColor=Color.FromArgb(21,15,34);ForeColor=Color.White;Font=new Font("Segoe UI",10);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(8)};
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,128));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -53,7 +55,7 @@ internal sealed class TraiWindow : Form
             catch(Exception e){CloseWithReason("Родитель недоступен: "+e.Message);return;}
             string? readError=null;
             try{
-                var s=CpuMonitor.Latest(profile);
+                var s=channel.Latest();
                 if(!CpuMonitor.FreshSafe(s,DateTimeOffset.UtcNow)){CloseWithReason("Недействительный или просроченный снимок температур (12 с).");return;}
                 lastSnapshot=s;
             }catch(Exception e){readError=e.GetType().Name+": "+e.Message;}
@@ -62,7 +64,8 @@ internal sealed class TraiWindow : Form
             temps.Text=(latest.Cpu.HasValue?$"CPU {latest.Cpu:0.0} °C":"CPU: — (нет датчика)")+$"  |  GPU {latest.Gpu:0.0} °C  |  GPU {latest.GpuWatts:0.0} W"+(latest.CpuRequired?"  |  защита CPU/GPU":"  |  GPU-защита · CPU до 50% · без таймера")+(readError!=null?"  |  повтор чтения":"");
         };
         Shown+=async(_,_)=>{parentWatch.Start();await LoadMiner();};
-        FormClosing+=(_,_)=>{parentWatch.Stop();foreach(var v in views)try{v.Dispose();}catch{}};
+        FormClosing+=(_,_)=>{parentWatch.Stop();if(!exitRecorded)channel.RecordExit("Окно TRAI закрыто.");foreach(var v in views)try{v.Dispose();}catch{}};
+        FormClosed+=(_,_)=>channel.Dispose();
     }
     async Task LoadMiner(){
         if(loading||IsDisposed)return;loading=true;load.Enabled=false;load.Text="Загрузка майнера…";
@@ -87,6 +90,7 @@ internal sealed class TraiWindow : Form
 internal sealed partial class Manager
 {
     string? traiWebProfile;
+    TraiTelemetryChannel? traiChannel;
     bool traiCpuRequired;
     async Task StartTraiEmbedded(string address){
         if(busy||miner!=null||!TraiWindow.ValidAddress(address))return;
@@ -102,7 +106,7 @@ internal sealed partial class Manager
             g=await ReadGpu();var measuredAt=DateTimeOffset.UtcNow;ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))||(traiCpuRequired&&!cpu.HasValue))throw new IOException("Условия безопасного старта изменились.");
             traiCpuRequired=cpu.HasValue;
             var executable=Environment.ProcessPath??throw new IOException("Не найден файл HyperSearch.");
-            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);await CpuMonitor.WriteAsync(traiWebProfile,cpu,g,traiCpuRequired,measuredAt);
+            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);traiChannel=TraiTelemetryChannel.Create(session);traiChannel.Write(cpu,g,traiCpuRequired,measuredAt);
             var psi=new ProcessStartInfo(executable){UseShellExecute=false};
             foreach(var arg in new[]{"--trai-window",address,Environment.ProcessId.ToString(),session,selectedMode})psi.ArgumentList.Add(arg);
             activeCoin="TRAI";job=new LifetimeJob();if(!traiCpuRequired)job.LimitCpu(5000);var child=new Process{StartInfo=psi};
@@ -112,7 +116,7 @@ internal sealed partial class Manager
         }catch(Exception e){Add("TRAI: "+e.Message);StopMining("Запуск TRAI отменён.");MessageBox.Show(this,e.Message,"TRAI — не удалось запустить",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{busy=false;SetControls(miner!=null);}
     }
-    void CleanTraiProfile(){if(traiWebProfile is string p){traiWebProfile=null;try{Directory.Delete(p,true);}catch{}}}
+    void CleanTraiProfile(){traiChannel?.Dispose();traiChannel=null;if(traiWebProfile is string p){traiWebProfile=null;try{Directory.Delete(p,true);}catch{}}}
     void RenderTraiEstimate(){
         SetMetric(0,"—");SetMetric(3,"—");SetMetric(4,"—");SetMetric(5,"—");SetMetric(7,"—");
         SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"d\.hh\:mm\:ss"):"—");

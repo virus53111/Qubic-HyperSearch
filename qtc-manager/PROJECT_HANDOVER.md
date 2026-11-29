@@ -61,3 +61,6 @@ User confirms 0.1.14 WebGPU inside app (local 1.25 kH/s), explicitly asks to rem
 
 ## 0.1.16 TRAI telemetry reliability
 User reported spontaneous closure with generic lost telemetry. Root cause not proven; fixed potential Windows snapshot file sharing collision by opening reader with FileShare.Delete and atomic replacement with bounded retry. One GPU re-poll if last sample is <8 sec; child independently enforces original 12 sec freshness, no stale timestamp extension. Explicit stage/exception logging and child exit reason. Same temperature/power limits and CPU 50% cap when sensor absent, no timed session or silent restart. CPU temperature unknown: unattended hybrid not recommended. Added offline snapshot validation tests. Actual sustained operation not verified. Publish only after CI passes.
+
+## 0.1.17: eliminate telemetry filesystem denial
+User screenshot 19:21 confirms UnauthorizedAccessException during snapshot transfer. Replace file rename/read with session-local Windows named shared memory and bounded mutex, independent exit reason slot. Preserve 12s freshness, GPU 75C/power/driver limits and CPU guard/50% cap; no automatic restart or bypass. Windows offline test exercises two independent handles, 100 transfers, exit reason, unsafe/stale rejection. Real overnight stability not verified.
