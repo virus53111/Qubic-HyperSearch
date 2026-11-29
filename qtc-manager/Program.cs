@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.2";
+    internal const string Version = "0.1.3";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";
@@ -57,7 +57,7 @@ internal static class Program
                 try{ParseGpu(bad);return 3;}catch(FormatException){}
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
-            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
@@ -154,8 +154,8 @@ internal sealed partial class Manager : Form
         start.Click+=async(_,_)=>await StartMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();await RefreshMarket();}};
-        FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();};
+        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();await RefreshMarket();}};
+        FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();balanceTimer.Stop();};
         Add("Майнинг не запущен. Перед стартом остановите другие майнеры, включая браузер.");
     }
     void Open(string url){try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){Add(e.Message);}}

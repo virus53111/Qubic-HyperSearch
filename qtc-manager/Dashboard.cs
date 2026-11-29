@@ -46,7 +46,7 @@ internal sealed partial class Manager
         state.AutoSize=false;state.Dock=DockStyle.Fill;state.ForeColor=Accent;state.TextAlign=ContentAlignment.MiddleLeft;state.Font=new Font("Segoe UI",11,FontStyle.Bold);root.Controls.Add(state,0,2);
         var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,3);
         var overview=Page("Обзор");var earnings=Page("Доходность");var settings=Page("Настройки");var journal=Page("Журнал");
-        tabs.TabPages.AddRange(new[]{overview,earnings,settings,journal});
+        var balances=Page("Баланс");tabs.TabPages.AddRange(new[]{overview,balances,earnings,settings,journal});BuildBalance(balances);
         var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3};main.RowStyles.Add(new RowStyle(SizeType.Absolute,210));main.RowStyles.Add(new RowStyle(SizeType.Absolute,48));main.RowStyles.Add(new RowStyle(SizeType.Percent,100));overview.Controls.Add(main);
         var tiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=2};
         for(int i=0;i<4;i++)tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
@@ -129,6 +129,6 @@ internal sealed partial class Manager
             "Электричество (весь ПК): "+fmt(cost)+" € / сутки   |   "+fmt(cost*30)+" € / 30 дней\n\n"+
             "После электричества: "+fmt(gross-cost)+" € / сутки   |   "+fmt((gross-cost)*30)+" € / 30 дней\n\n"+
             "Введи тариф и замер всей системы из розетки. Ноль означает неизвестно. Комиссии и удача PPLNS не учтены. Локальная сессия ограничена 60 минутами.";
-        source.Text=(n!=null?$"Сеть: {n.Hashrate/1e12m:0.00} TH/s · {n.Reward:0.0000} QTC/блок · {n.Seconds:0.0} с (qtcscan, {n.Observed.ToLocalTime():HH:mm:ss})":networkError+" / устарело")+"\n"+(price.HasValue?$"QTC: {price:0.00} € · "+(manualPrice.Value>0?"вручную":"CoinGecko") :priceError+" / введите цену вручную")+"\nРеальный баланс и история выплат — в статистике пула.";
+        source.Text=(n!=null?$"Сеть: {n.Hashrate/1e12m:0.00} TH/s · {n.Reward:0.0000} QTC/блок · {n.Seconds:0.0} с (qtcscan, {n.Observed.ToLocalTime():HH:mm:ss})":networkError+" / устарело")+"\n"+(price.HasValue?$"QTC: {price:0.00} € · "+(manualPrice.Value>0?"вручную":"CoinGecko") :priceError+" / введите цену вручную")+"\nРеальные начисления — на вкладке «Баланс», история выплат — на сайте пула.";
     }
 }

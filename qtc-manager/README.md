@@ -13,3 +13,6 @@ A separate visible Windows x64 controller for voluntarily authorized local Quant
 
 ## 0.1.2
 Dashboard tabs, fixed metric cards, local graph, forecast and user-editable tariff, whole-PC watts and EUR override. See PROJECT_HANDOVER.md. No engine/safety changes. Pool actual stats only via official network address page; no invented balances. CI tests forecast parser and math; live API availability and UI on user's hardware remain unverified.
+
+## 0.1.3
+Read-only Quantus pool balance and worker tab; pending/in-flight/paid divided by 10^12, missing data shown as unknown. Payout history via official address page. See PROJECT_HANDOVER.md. Browser address persists locally on official site after first launch; URL prefill unsupported.
