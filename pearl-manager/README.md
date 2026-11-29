@@ -3,3 +3,7 @@ Local Windows x64 client for own NVIDIA GPU. No auto-start, remote control or hi
 
 ## 0.1.2
 User screenshot: official download SHA-256 matched after an earlier Windows security block; Start failed at decimal temperature 36.31 because int.Parse was used. Replaced with strict decimal parser, max across GPU rows and unchanged exact 60/75 C limits. Tests include 36.31, comma decimal, multiple devices, boundaries and invalid telemetry. Start validates wallet and offers explicit upstream download only if missing; an absent previously installed engine or antivirus block stops the attempt. No changes to antivirus settings, no retry after block, no GPU mining in CI. Existing settings and engine preserved on upgrade. No live mining verified.
+
+
+## 0.1.3
+Visible local dashboard and journal replace redundant empty subprocess console. Desktop shortcut installed for current user. Direct read-only Kryptex API queries once/minute, no credentials. Pool hashrate is H/s converted to TH/s; local log TH/s parsed. Balance change estimate for whole wallet only after 15 min and positive growth; reset after balance decreases or address change. EUR price, tariff and whole PC wattage are manual; no fake defaults, no revenue guarantee. No change to 60 minute, temperature or owner consent safeguards. CI validates parser and installer; no live GPU test. User reported v0.1.2 working at 45.91 TH/s, 99.9 W GPU, 55 C; pool online but no accepted shares at initial check.

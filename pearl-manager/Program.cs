@@ -10,7 +10,7 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.2";
+    internal const string Version = "0.1.3";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
@@ -52,12 +52,13 @@ internal static class Program
                 try{ParseTemperature(bad);return 4;}catch(FormatException){}
             }
             if(!SecurityBlocked(new System.ComponentModel.Win32Exception(225))||!SecurityBlocked(new IOException("blocked",unchecked((int)0x800700E1u))))return 5;
+            if(!DashboardSelfTest.Run())return 6;
             return 0;
         }
         ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
     }
 }
-internal sealed class Manager : Form {
+internal sealed partial class Manager : Form {
     readonly TextBox wallet=new(){Dock=DockStyle.Fill,PlaceholderText="prl1…",MaxLength=120};
     readonly TextBox worker=new(){Dock=DockStyle.Fill,Text="rig-1",MaxLength=32};
     readonly TextBox exe=new(){Dock=DockStyle.Fill,ReadOnly=true,PlaceholderText="Выберите официальный SRBMiner-MULTI.exe"};
@@ -78,35 +79,21 @@ internal sealed class Manager : Form {
     bool checking;
     DateTime deadline;
     public Manager() {
-        Text="Pearl Mining Manager "+Program.Version;Width=900;Height=650;MinimumSize=new Size(650,500);StartPosition=FormStartPosition.CenterScreen;
-        var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=7};
-        for(int i=0;i<6;i++)root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        Controls.Add(root);
-        var title=new Label{Text="PEARL  /  MINING MANAGER",Font=new Font("Segoe UI",21,FontStyle.Bold),AutoSize=true,Margin=new Padding(0,0,0,10)};
-        root.Controls.Add(title);
-        var fields=new TableLayoutPanel{ColumnCount=3,AutoSize=true,Dock=DockStyle.Top};
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,140));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        fields.Controls.Add(new Label{Text="Получатель PRL",AutoSize=true},0,0);fields.Controls.Add(wallet,1,0);fields.Controls.Add(Link("Кошелёк",Program.WalletPage),2,0);
-        fields.Controls.Add(new Label{Text="Имя воркера",AutoSize=true},0,1);fields.Controls.Add(worker,1,1);
-        fields.Controls.Add(new Label{Text="Майнер",AutoSize=true},0,2);fields.Controls.Add(exe,1,2);fields.Controls.Add(choose,2,2);
-        root.Controls.Add(fields);
-        var links=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Top};
-        links.Controls.Add(download);links.Controls.Add(Link("Источник SRBMiner",Program.MinerPage));links.Controls.Add(Link("Веб-панель",Program.Panel));links.Controls.Add(Link("Пул Kryptex",Program.PoolPage));root.Controls.Add(links);
-        root.Controls.Add(new Label{Text="Только локальный запуск. Сессия до 60 минут. NVIDIA: старт ≤60°C, остановка ≥75°C или при потере датчика. Получатель виден перед запуском. Никакого автозапуска.",AutoSize=true,MaximumSize=new Size(700,0),Margin=new Padding(0,8,0,8)});
-        var controls=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Top};controls.Controls.Add(start);controls.Controls.Add(stop);controls.Controls.Add(state);controls.Controls.Add(gpu);root.Controls.Add(controls);
-        root.Controls.Add(new Label{Text="Журнал майнера",AutoSize=true});
-        root.Controls.Add(log);
+        BuildDashboard();
         choose.Click+=(_,_)=>{using var f=new OpenFileDialog{Filter="SRBMiner-MULTI.exe|SRBMiner-MULTI.exe",CheckFileExists=true};if(f.ShowDialog(this)==DialogResult.OK)exe.Text=f.FileName;};
         LoadSettings();
         var installed=FindEngine();if(installed!=null)exe.Text=installed;
         wallet.Leave+=(_,_)=>SaveSettings();worker.Leave+=(_,_)=>SaveSettings();
         download.Click+=async(_,_)=>await DownloadEngine();
-        Shown+=async(_,_)=>{try{gpu.Text="NVIDIA: "+await QueryGpu("name");}catch{gpu.Text="NVIDIA: не обнаружена";}};
+        Shown+=async(_,_)=>{try{gpu.Text="NVIDIA: "+await QueryGpu("name");}catch{gpu.Text="NVIDIA: не обнаружена";}await RefreshPool();};
         start.Click+=async(_,_)=>await StartMining();
         stop.Click+=(_,_)=>StopMining("Остановлено владельцем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        FormClosing+=(_,e)=>{timer.Stop();if(!StopMining("Закрытие программы.")){e.Cancel=true;MessageBox.Show(this,"Не удалось остановить майнер. Завершите его через Диспетчер задач.");}};
+        poolTimer.Tick+=async(_,_)=>await RefreshPool();poolTimer.Start();
+        refreshPool.Click+=async(_,_)=>await RefreshPool();
+        wallet.TextChanged+=(_,_)=>ResetPoolView();
+        price.ValueChanged+=(_,_)=>RenderForecast();tariff.ValueChanged+=(_,_)=>RenderForecast();pcWatts.ValueChanged+=(_,_)=>RenderForecast();
+        FormClosing+=(_,e)=>{poolTimer.Stop();timer.Stop();if(!StopMining("Закрытие программы.")){e.Cancel=true;MessageBox.Show(this,"Не удалось остановить майнер. Завершите его через Диспетчер задач.");}};
     }
 
     record Settings(string Wallet,string Worker);
@@ -182,7 +169,7 @@ internal sealed class Manager : Form {
     }
 
     Button Link(string label,string url){var b=new Button{Text=label,AutoSize=true};b.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){Add(e.Message);}};return b;}
-    void Add(string s){if(IsDisposed||Disposing)return;if(InvokeRequired){try{BeginInvoke((Action)(()=>Add(s)));}catch{}return;}if(log.TextLength>160000)log.Clear();log.AppendText(s+Environment.NewLine);}
+    void Add(string s){if(IsDisposed||Disposing)return;if(InvokeRequired){try{BeginInvoke((Action)(()=>Add(s)));}catch{}return;}if(log.TextLength>160000)log.Clear();log.AppendText(s+Environment.NewLine);if(miner!=null)ReadMinerLine(s);}
     static async Task<string> QueryGpu(string field){
         // NVIDIA tool must be present in PATH; no downloads or driver changes.
         var system=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
@@ -224,7 +211,7 @@ internal sealed class Manager : Form {
             temp=await Temperature();
             if(IsDisposed||Disposing)return;
             if(temp>60)throw new InvalidOperationException("GPU горячее 60°C.");
-            var info=new ProcessStartInfo(exe.Text){WorkingDirectory=Path.GetDirectoryName(exe.Text)!,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=false};
+            var info=new ProcessStartInfo(exe.Text){WorkingDirectory=Path.GetDirectoryName(exe.Text)!,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
             foreach(var arg in arguments)info.ArgumentList.Add(arg);
             var p=new Process{StartInfo=info};
             p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};
@@ -232,7 +219,7 @@ internal sealed class Manager : Form {
             if(!p.Start()){p.Dispose();throw new InvalidOperationException("Не удалось запустить майнер");}
             miner=p;
             p.BeginOutputReadLine();p.BeginErrorReadLine();
-            deadline=DateTime.UtcNow.AddHours(1);state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
+            deadline=DateTime.UtcNow.AddHours(1);sessionStart=DateTime.UtcNow;sessionRate=null;localRate.Text="—";state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
             Add("Запущено по подтверждению владельца. Получатель: "+address+" / "+name);
         }catch(Exception e){Add(Program.SecurityBlocked(e)?"Windows заблокировала майнер. Запуск отменён. Не отключайте защиту.":e.Message);StopMining("Ошибка запуска.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
@@ -246,7 +233,8 @@ internal sealed class Manager : Form {
             var temp=await Temperature();
             if(IsDisposed||miner!=current)return;
             if(temp>=75){StopMining("Температура достигла "+temp+"°C.");return;}
-            state.Text="Майнинг · GPU "+temp+"°C";
+            state.Text="Майнинг · GPU "+temp+"°C";gpuTemp.Text=temp.ToString("0.0")+" °C";elapsed.Text=(DateTime.UtcNow-sessionStart).ToString(@"hh\:mm\:ss");
+            try{var pwr=await QueryGpu("power.draw");if(miner==current&&!IsDisposed)power.Text=string.Join(" + ",pwr.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))+" W";}catch{power.Text="—";}
         }catch{if(miner==current)StopMining("Потерян контроль температуры.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
     }
@@ -257,6 +245,6 @@ internal sealed class Manager : Form {
             catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        state.Text="Остановлен";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
+        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
     }
 }
