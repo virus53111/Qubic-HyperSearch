@@ -13,7 +13,7 @@ const guides={
  'tenrai':{wallet:'https://wallet.tenrai-technologies.org/',pool:'https://pool.tenrai-technologies.org/',color:'orange',symbol:'T'}
 };
 // Owner-supplied public receiving addresses; visible and editable before every launch.
-const defaultWallets={quantus:'qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ',cryptix:'cryptix:qq9dhzunkanvg3c6f98x0e2c76xs9z40u3qunk3kuy5knld4ktyjgj3nax9z8',tenrai:''};
+const defaultWallets={quantus:'qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ',cryptix:'cryptix:qq9dhzunkanvg3c6f98x0e2c76xs9z40u3qunk3kuy5knld4ktyjgj3nax9z8',tenrai:'trai1qyq44gxlpp0wv2wehu3ld83j8r68l97anqj9n9w69pdeq8zcm06m2q6v6s0n0nc0dstq5kqv0k'};
 const $=id=>document.getElementById(id);
 const readStore=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
 const store=(key,data)=>{try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}};

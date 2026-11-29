@@ -24,6 +24,7 @@ internal sealed partial class Manager
         var calculator=new Button{Text="Рейтинг и калькулятор HyperSearch ↗"};
         var cpayWallet=new TextBox{Width=620,MaxLength=108,Text=Program.DefaultCpayWallet,PlaceholderText="Публичный адрес CPAY (cryptix:…)",BackColor=PanelColor,ForeColor=Ink};
         var cpayStart=new Button{Text="ПУСК CPAY CUDA (эксперимент)"};
+        var traiWallet=new TextBox{Width=620,MaxLength=180,Text=Program.DefaultTraiWallet,PlaceholderText="Публичный адрес TRAI (trai1…)",BackColor=PanelColor,ForeColor=Ink};
         var copyAddress=new Button{Text="Копировать адрес выбранной монеты"};
         ThemeButton(copyAddress);
         var cpayGuide=new Button{Text="Создать CPAY-кошелёк ↗"};
@@ -34,10 +35,11 @@ internal sealed partial class Manager
         foreach(var b in new[]{browserLaunch,nativeLaunch,calculator})ThemeButton(b);
         var consent=new CheckBox{AutoSize=true,MaximumSize=new Size(650,0),Text="Моё оборудование или есть разрешение владельца. Другие майнеры остановлены. Я проверю адрес, комиссии и нагрузку.",ForeColor=Ink};
         MiningChoice Choice()=>MiningChoices[Math.Max(0,choices.SelectedIndex)];
-        string SelectedAddress()=>choices.SelectedIndex switch{0 or 1=>wallet.Text.Trim(),2=>cpayWallet.Text.Trim(),_=>""};
+        string SelectedAddress()=>choices.SelectedIndex switch{0 or 1=>wallet.Text.Trim(),2=>cpayWallet.Text.Trim(),3=>traiWallet.Text.Trim(),_=>""};
         void RefreshChoice(){details.Text=Choice().Info+"\nПолучатель: "+(string.IsNullOrEmpty(SelectedAddress())?"Адрес ещё не добавлен":SelectedAddress())+"\nПроверь получателя. Внешний майнер требует вставить адрес вручную. Нативный TRAI пока внешний; CPAY CUDA экспериментальный.";consent.Checked=false;}
         copyAddress.Click+=(_,_)=>{var addr=SelectedAddress();if(addr.Length==0){MessageBox.Show(this,"Адрес ещё не добавлен.");return;}try{Clipboard.SetText(addr);MessageBox.Show(this,"Адрес скопирован.");}catch{MessageBox.Show(this,"Скопируй видимый адрес вручную.");}};
         cpayWallet.TextChanged+=(_,_)=>RefreshChoice();
+        traiWallet.TextChanged+=(_,_)=>RefreshChoice();
         wallet.TextChanged+=(_,_)=>RefreshChoice();
         void Launch(bool native)
         {
@@ -46,7 +48,7 @@ internal sealed partial class Manager
             if(choices.SelectedIndex==1){MessageBox.Show(this,"MineQuantus сейчас недоступен.");return;}
             var address=SelectedAddress();
             if(address.Length==0){MessageBox.Show(this,"Адрес этой монеты пока не добавлен.");return;}
-            if((choices.SelectedIndex==0&&!Program.ValidAddress(address))||(choices.SelectedIndex==2&&!CryptixEngine.ValidAddress(address))){MessageBox.Show(this,"Проверь публичный адрес.");return;}
+            if((choices.SelectedIndex==0&&!Program.ValidAddress(address))||(choices.SelectedIndex==2&&!CryptixEngine.ValidAddress(address))||(choices.SelectedIndex==3&&!System.Text.RegularExpressions.Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z"))){MessageBox.Show(this,"Проверь публичный адрес.");return;}
             if(MessageBox.Show(this,"Получатель всех выплат: "+address+"\nОткрыть внешний майнер? Вставь и проверь этот адрес перед Start.","Получатель выплат",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             try{Clipboard.SetText(address);}catch{}
             Open(native?Choice().NativeUrl:Choice().BrowserUrl);
@@ -58,7 +60,7 @@ internal sealed partial class Manager
         calculator.Click+=(_,_)=>Open("https://qubic-hypersearch.hatchable.site/multi.html");
         cpayStart.Click+=async(_,_)=>{if(choices.SelectedIndex!=2){MessageBox.Show(this,"Выбери Cryptix CPAY в списке.");return;}if(!consent.Checked){MessageBox.Show(this,"Подтверди разрешение и условия запуска.");return;}consent.Checked=false;await StartCryptix(cpayWallet.Text.Trim());};
         choices.SelectedIndex=0;
-        flow.Controls.AddRange(new Control[]{headline,Info("Выбери сеть и способ работы"),choices,details,copyAddress,consent,browserLaunch,nativeLaunch,calculator,Info("Встроенный CPAY (одна NVIDIA, экспериментальная версия)"),cpayWallet,cpayGuide,cpayStart,cpayPool,Info("QTC-пуск и GPU-защита остаются на основной панели. Обновление — прежний проверяемый установщик.")});
+        flow.Controls.AddRange(new Control[]{headline,Info("Выбери сеть и способ работы"),choices,details,copyAddress,consent,browserLaunch,nativeLaunch,calculator,Info("Встроенный CPAY (одна NVIDIA, экспериментальная версия)"),cpayWallet,cpayGuide,cpayStart,cpayPool,Info("Публичный адрес Tenrai TRAI (внешний майнер)"),traiWallet,Info("QTC-пуск и GPU-защита остаются на основной панели. Обновление — прежний проверяемый установщик.")});
         page.Controls.Add(flow);
     }
 }
