@@ -10,13 +10,34 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.1";
+    internal const string Version = "0.1.2";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
     internal const string PoolPage = "https://pool.kryptex.com/ru/prl";
     internal static bool ValidAddress(string s) => Regex.IsMatch(s, @"\Aprl1[a-z0-9]{20,110}\z");
     internal static bool ValidWorker(string s) => Regex.IsMatch(s, @"\A[A-Za-z0-9_-]{1,32}\z");
+    internal static decimal ParseTemperature(string output){
+        var rows=output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+        if(rows.Length==0)throw new FormatException("Датчик GPU не вернул температуру.");
+        decimal highest=0;
+        foreach(var row in rows){
+            var value=row.Trim();
+            // The driver can report decimal degrees; never interpret a decimal separator as thousands.
+            if(!Regex.IsMatch(value,@"\A[0-9]{1,3}([.,][0-9]{1,6})?\z")||
+                !decimal.TryParse(value.Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var degrees)||
+                degrees<0||degrees>120)throw new FormatException("Некорректное показание температуры GPU: "+value);
+            highest=Math.Max(highest,degrees);
+        }
+        return highest;
+    }
+    internal static bool SecurityBlocked(Exception e){
+        for(Exception? x=e;x!=null;x=x.InnerException){
+            if(x is System.ComponentModel.Win32Exception w && w.NativeErrorCode is 225 or 226)return true;
+            if((uint)x.HResult is 0x800700E1u or 0x800700E2u)return true;
+        }
+        return false;
+    }
     internal static string[] Args(string wallet, string worker) {
         if(!ValidAddress(wallet)||!ValidWorker(worker)) throw new ArgumentException("Некорректный адрес или воркер.");
         return new[]{"--disable-cpu","--algorithm","pearlhash","--pool","prl.kryptex.network:8048","--tls","true","--wallet",wallet+"."+worker};
@@ -26,6 +47,11 @@ internal static class Program
             if(ValidAddress("")||ValidAddress("prl1x;evil")||ValidWorker("a b")||ValidWorker("a&b")||!ValidWorker("rig-1"))return 1;
             var a=Args("prl1"+new string('a',32),"rig-1");
             if(a.Length!=9||a[^1]!="prl1"+new string('a',32)+".rig-1")return 2;
+            if(ParseTemperature("36.31")!=36.31m||ParseTemperature("36,31\r\n61.25\r\n")!=61.25m||ParseTemperature("75.01")<=75m||ParseTemperature("60.01")<=60m)return 3;
+            foreach(var bad in new[]{"","N/A","NaN","-1","120.01","36.3.1","36\nN/A","1,234.5"}){
+                try{ParseTemperature(bad);return 4;}catch(FormatException){}
+            }
+            if(!SecurityBlocked(new System.ComponentModel.Win32Exception(225))||!SecurityBlocked(new IOException("blocked",unchecked((int)0x800700E1u))))return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
@@ -146,7 +172,9 @@ internal sealed class Manager : Form {
             if(Directory.Exists(EngineDir))throw new IOException("Ядро уже установлено. Выберите его кнопкой «Выбрать EXE».");
             Directory.Move(payload,EngineDir);exe.Text=FindEngine()??throw new IOException("Ядро не найдено");
             Add("Официальный SRBMiner 3.9.1 загружен, SHA-256 совпала. Для добычи нажмите ПУСК.");
-        }catch(Exception e){Add("Загрузка: "+e.Message);}
+        }catch(Exception e){
+            Add(Program.SecurityBlocked(e)?"Windows заблокировала файл майнера. Загрузка и запуск отменены. Не отключайте защиту; проверьте предупреждение в журнале безопасности Windows.":"Загрузка: "+e.Message);
+        }
         finally{
             try{if(Directory.Exists(stage))Directory.Delete(stage,true);}catch{}
             checking=false;if(!IsDisposed){download.Enabled=start.Enabled=choose.Enabled=true;}
@@ -172,21 +200,24 @@ internal sealed class Manager : Form {
         if(p.ExitCode!=0)throw new InvalidOperationException("Не удалось прочитать температуру GPU");
         return output.Trim();
     }
-    static async Task<int> Temperature(){
-        var output=await QueryGpu("temperature.gpu");
-        var values=output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>int.Parse(x.Trim(),CultureInfo.InvariantCulture)).ToArray();
-        if(values.Length==0||values.Any(x=>x<0||x>120))throw new InvalidOperationException("Датчик GPU недоступен");
-        return values.Max();
-    }
+    static async Task<decimal> Temperature()=>Program.ParseTemperature(await QueryGpu("temperature.gpu"));
     async Task StartMining(){
-        if(miner!=null||checking)return;checking=true;start.Enabled=false;
+        if(miner!=null||checking)return;
+        if(!Program.ValidAddress(wallet.Text.Trim().ToLowerInvariant())||!Program.ValidWorker(worker.Text.Trim())){Add("Введите публичный адрес PRL и корректное имя воркера.");return;}
+        if(!File.Exists(exe.Text)){
+            // User-initiated standard download only; failed/blocked downloads never retry or launch.
+            if(Directory.Exists(EngineDir)){Add("Установленное ядро отсутствует. Проверьте журнал безопасности Windows; запуск отменён.");return;}
+            await DownloadEngine();
+            if(IsDisposed||Disposing||!File.Exists(exe.Text))return;
+        }
+        checking=true;start.Enabled=false;
         try{
             var address=wallet.Text.Trim().ToLowerInvariant();var name=worker.Text.Trim();
             SaveSettings();
             var arguments=Program.Args(address,name);
             if(!File.Exists(exe.Text)||!string.Equals(Path.GetFileName(exe.Text),"SRBMiner-MULTI.exe",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выберите скачанный с официальной страницы майнер.");
             foreach(var existing in Process.GetProcessesByName("SRBMiner-MULTI")){existing.Dispose();throw new InvalidOperationException("SRBMiner уже запущен. Сначала остановите его.");}
-            int temp=await Temperature();
+            decimal temp=await Temperature();
             if(IsDisposed||Disposing)return;
             if(temp>60)throw new InvalidOperationException("GPU горячее 60°C. Дождитесь охлаждения.");
             if(MessageBox.Show(this,"Запустить добычу PRL на этом компьютере?\n\nПолучатель: "+address+"\nВоркер: "+name+"\n\nДобыча расходует электричество, нагревает GPU и может быть убыточной. Вы подтверждаете разрешение владельца устройства. Остановка доступна в любое время.","Подтверждение майнинга",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -203,7 +234,7 @@ internal sealed class Manager : Form {
             p.BeginOutputReadLine();p.BeginErrorReadLine();
             deadline=DateTime.UtcNow.AddHours(1);state.Text="Майнинг · GPU "+temp+"°C";wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=false;stop.Enabled=true;timer.Start();
             Add("Запущено по подтверждению владельца. Получатель: "+address+" / "+name);
-        }catch(Exception e){Add(e.Message);StopMining("Ошибка запуска.");}
+        }catch(Exception e){Add(Program.SecurityBlocked(e)?"Windows заблокировала майнер. Запуск отменён. Не отключайте защиту.":e.Message);StopMining("Ошибка запуска.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
     }
     async Task CheckMining(){
