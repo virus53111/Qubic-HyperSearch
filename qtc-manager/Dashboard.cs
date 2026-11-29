@@ -35,18 +35,19 @@ internal sealed partial class Manager
     {
         SuspendLayout();Text="HyperSearch / Quantus Mining "+Program.Version;
         Size=new Size(1040,750);MinimumSize=new Size(780,600);Font=new Font("Segoe UI",10);BackColor=Bg;ForeColor=Ink;
-        var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(14)};
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute,42));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var heading=new Label{Text="HYPERSEARCH  /  QUANTUS QTC  •  "+Program.Version,Font=new Font("Segoe UI",16,FontStyle.Bold),ForeColor=Accent,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+        var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(14)};
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute,42));root.RowStyles.Add(new RowStyle(SizeType.Absolute,76));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        var heading=new Label{Text="HYPERSEARCH  /  MINING STUDIO  •  "+Program.Version,Font=new Font("Segoe UI",16,FontStyle.Bold),ForeColor=Accent,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         root.Controls.Add(heading,0,0);
+        root.Controls.Add(BuildCoinSelector(),0,1);
         var toolbar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true};
         foreach(var b in new[]{start,stop,update,pool,browser}){ThemeButton(b);toolbar.Controls.Add(b);}
         start.BackColor=Accent;start.ForeColor=Bg;stop.BackColor=Color.FromArgb(102,44,48);
-        root.Controls.Add(toolbar,0,1);
-        state.AutoSize=false;state.Dock=DockStyle.Fill;state.ForeColor=Accent;state.TextAlign=ContentAlignment.MiddleLeft;state.Font=new Font("Segoe UI",11,FontStyle.Bold);root.Controls.Add(state,0,2);
-        var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,3);
+        root.Controls.Add(toolbar,0,2);
+        state.AutoSize=false;state.Dock=DockStyle.Fill;state.ForeColor=Accent;state.TextAlign=ContentAlignment.MiddleLeft;state.Font=new Font("Segoe UI",11,FontStyle.Bold);root.Controls.Add(state,0,3);
+        var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,4);
         var overview=Page("Обзор");var earnings=Page("Доходность");var settings=Page("Настройки");var journal=Page("Журнал");
-        var balances=Page("Баланс");var multi=Page("Multi Mining");tabs.TabPages.AddRange(new[]{overview,multi,balances,earnings,settings,journal});BuildBalance(balances);BuildMultiMining(multi);
+        var balances=Page("Баланс QTC");var multi=Page("Кошельки");tabs.TabPages.AddRange(new[]{overview,multi,balances,earnings,settings,journal});BuildBalance(balances);BuildMultiMining(multi);
         var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3};main.RowStyles.Add(new RowStyle(SizeType.Absolute,210));main.RowStyles.Add(new RowStyle(SizeType.Absolute,48));main.RowStyles.Add(new RowStyle(SizeType.Percent,100));overview.Controls.Add(main);
         var tiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=2};
         for(int i=0;i<4;i++)tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
@@ -77,12 +78,12 @@ internal sealed partial class Manager
         var refresh=new Button{Text="Обновить данные сети и курса",AutoSize=true};ThemeButton(refresh);refresh.Click+=async(_,_)=>await RefreshMarket();ep.Controls.Add(refresh,0,3);earnings.Controls.Add(ep);
         var cfg=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
         foreach(var t in new[]{wallet,worker,engine}){t.BackColor=PanelColor;t.ForeColor=Ink;t.BorderStyle=BorderStyle.FixedSingle;t.Width=620;}
-        cfg.Controls.Add(Info("Получатель всех начислений (подтверждается перед запуском)"));cfg.Controls.Add(wallet);cfg.Controls.Add(Info("Имя воркера"));cfg.Controls.Add(worker);
+        cfg.Controls.Add(Info("Получатель QTC (подтверждается перед запуском)"));cfg.Controls.Add(wallet);cfg.Controls.Add(Info("Имя воркера"));cfg.Controls.Add(worker);
         cfg.Controls.Add(Info("Официальное ядро CUDA 1.0.8"));cfg.Controls.Add(engine);ThemeButton(docs);ThemeButton(choose);cfg.Controls.Add(docs);cfg.Controls.Add(choose);
         cfg.Controls.Add(Info("Без лимита времени · лимит GPU ≤110 Вт · стоп при 75 °C."));
         cfg.Controls.Add(Info("Баланс, воркеры и выплаты: кнопка «Статистика пула»."));
         settings.Controls.Add(cfg);journal.Controls.Add(log);log.Dock=DockStyle.Fill;
-        Controls.Add(root);
+        Controls.Add(root);RefreshCoinControls();
         LoadEconomy();foreach(var n in new[]{tariff,pcWatts,manualPrice}){n.BackColor=PanelColor;n.ForeColor=Ink;n.ValueChanged+=(_,_)=>{SaveEconomy();RenderEstimate();};}
         marketTimer.Tick+=async(_,_)=>await RefreshMarket();displayTimer.Tick+=(_,_)=>RenderEstimate();ResumeLayout();
     }

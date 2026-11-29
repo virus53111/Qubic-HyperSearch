@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.8";
+    internal const string Version = "0.1.9";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -151,10 +151,10 @@ internal sealed partial class Manager : Form
         BuildDashboard();
         docs.Click+=async(_,_)=>await PrepareEngine();
         update.Click+=async(_,_)=>await UpdateProgram();
-        browser.Click+=(_,_)=>Open(Program.Browser);
-        pool.Click+=(_,_)=>{if(Program.ValidAddress(wallet.Text.Trim()))Open("https://quantusminer.com/network?address="+Uri.EscapeDataString(wallet.Text.Trim()));};
+        browser.Click+=(_,_)=>OpenSelectedBrowser();
+        pool.Click+=(_,_)=>OpenSelectedPool();
         choose.Click+=(_,_)=>Open(Program.Docs);
-        start.Click+=async(_,_)=>await StartMining();
+        start.Click+=async(_,_)=>await StartSelectedMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
         Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();await RefreshMarket();}};
@@ -242,7 +242,7 @@ internal sealed partial class Manager : Form
         if(p.ExitCode!=0)throw new IOException("Не удалось получить телеметрию.");
         return Program.ParseGpu(output);
     }
-    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;}
+    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=!active&&!busy;RefreshCoinControls();}
     async Task StartMining()
     {
         if(busy||miner!=null)return;

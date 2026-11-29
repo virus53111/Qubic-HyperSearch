@@ -8,18 +8,31 @@ async function request(path,method='GET',body){
  if(!res.ok)throw new Error('HTTP '+res.status);
  return res.json();
 }
+// One visible coin selector. Each launch opens the reviewed upstream miner, never starts mining silently.
+const browserCoins={
+ qtc:{ticker:'QTC',symbol:'Q',name:'Quantus',url:'https://quantusminer.com/mine.html',walletUrl:'https://www.quantus.com/wallet',info:'Quantus: ранее проверен на реальном устройстве.'},
+ cpay:{ticker:'CPAY',symbol:'C',name:'Cryptix',url:'https://browserminer.cryptix-network.org/',walletUrl:'https://wallet.cryptix-network.org/',wallet:'cryptix:qq9dhzunkanvg3c6f98x0e2c76xs9z40u3qunk3kuy5knld4ktyjgj3nax9z8',info:'Cryptix: внешний майнер; live shares ещё не проверены.'},
+ trai:{ticker:'TRAI',symbol:'T',name:'Tenrai',url:'https://miner.tenrai-technologies.org/',walletUrl:'https://tenrai-technologies.org/wallet/',wallet:'trai1qyq44gxlpp0wv2wehu3ld83j8r68l97anqj9n9w69pdeq8zcm06m2q6v6s0n0nc0dstq5kqv0k',info:'Tenrai: внешний майнер; добыча и цена не подтверждены.'}
+};
+let browserCoin='qtc';
+const coin=()=>browserCoins[browserCoin];
 const own=()=>$('ownRecipient').checked;
 const validQtc=w=>/^qz[1-9A-HJ-NP-Za-km-z]{35,70}$/.test(w);
-const payout=()=>own()?$('ownWallet').value.trim():settings.wallet;
-const canStart=()=>validQtc(payout())&&(own()||settings.enabled)&&$('consent').checked;
+const validCoin=w=>browserCoin==='qtc'?validQtc(w):browserCoin==='cpay'?/^cryptix:[a-z0-9]{40,100}$/.test(w):/^trai1[ac-hj-np-z02-9]{20,170}$/.test(w);
+const sharedAddress=()=>browserCoin==='qtc'?settings.wallet:coin().wallet;
+const sharedEnabled=()=>browserCoin!=='qtc'||settings.enabled;
+const payout=()=>own()?$('ownWallet').value.trim():sharedAddress();
+const canStart=()=>validCoin(payout()||'')&&(own()||sharedEnabled())&&$('consent').checked;
 function render(){
- $('wallet').textContent=settings.wallet||'Не настроен';
- $('status').textContent=settings.enabled&&settings.wallet?'Кошелёк готов':'Кампания недоступна — выбери свой кошелёк';
- $('copyWallet').disabled=!settings.wallet;
- $('campaignAddress').hidden=own();$('ownAddress').hidden=!own();
- const ok=canStart();$('start').setAttribute('aria-disabled',String(!ok));$('start').classList.toggle('is-disabled',!ok);if(ok)$('start').href='https://quantusminer.com/mine.html';else $('start').removeAttribute('href');
- $('launchHint').textContent=!validQtc(payout())?'Введи действующий публичный QTC-адрес.':!own()&&!settings.enabled?'Кампания закрыта. Можно использовать свой кошелёк.':!$('consent').checked?'Поставь галочку, чтобы открыть майнер.':'Готово. Нажми кнопку, затем вставь адрес в майнер.';
+ const c=coin(),address=sharedAddress();
+ $('wallet').textContent=address||'Не настроен';$('status').textContent=sharedEnabled()&&address?'Кошелёк '+c.ticker+' готов':'Кампания недоступна — выбери свой кошелёк';
+ $('copyWallet').disabled=!address;$('campaignAddress').hidden=own();$('ownAddress').hidden=!own();
+ $('coinOrb').textContent=c.symbol;$('coinInfo').textContent=c.info;$('browserWalletHelp').href=c.walletUrl;
+ for(const b of document.querySelectorAll('.coin-choice')){const active=b.dataset.coin===browserCoin;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active));}
+ const ok=canStart();$('start').textContent='▶ ПУСК '+c.ticker;$('start').setAttribute('aria-disabled',String(!ok));$('start').classList.toggle('is-disabled',!ok);if(ok)$('start').href=c.url;else $('start').removeAttribute('href');
+ $('launchHint').textContent=!validCoin(payout()||'')?'Проверь публичный адрес '+c.ticker+'.':!own()&&!sharedEnabled()?'Кампания закрыта. Можно использовать свой кошелёк.':!$('consent').checked?'Поставь галочку, чтобы открыть '+c.name+'.':'Готово. ПУСК откроет '+c.name+'; нажми Start в нём.';
 }
+for(const b of document.querySelectorAll('.coin-choice'))b.onclick=()=>{browserCoin=b.dataset.coin;$('ownWallet').value='';$('campaignRecipient').checked=true;$('consent').checked=false;render()};
 async function load(){
  try{settings=await request('/api/campaign');render()}
  catch{settings={wallet:'',enabled:false};$('ownRecipient').checked=true;$('consent').checked=false;render();notice('Общий кошелёк недоступен. Можно использовать свой адрес.')}
@@ -52,7 +65,7 @@ $('consent').onchange=render;
 for(const id of ['ownRecipient','campaignRecipient'])$(id).onchange=()=>{$('consent').checked=false;render()};
 $('ownWallet').oninput=()=>{$('consent').checked=false;render()};
 $('copyOwn').onclick=()=>copy($('ownWallet').value.trim());
-$('copyWallet').onclick=()=>copy(settings.wallet);
+$('copyWallet').onclick=()=>copy(sharedAddress());
 $('copyShare').onclick=()=>copy(location.origin+'/');
 $('start').onclick=e=>{
  if(!canStart()){e.preventDefault();render();return}
@@ -60,7 +73,7 @@ $('start').onclick=e=>{
  const address=payout();
  if(navigator.clipboard)navigator.clipboard.writeText(address).then(()=>{$('launchHint').textContent='Адрес скопирован. Вставь его в майнер и нажми Start mining.'}).catch(()=>{$('launchHint').textContent='Копирование запрещено браузером. Скопируй адрес вручную.'});
  else $('launchHint').textContent='Скопируй адрес вручную.';
- if(!own())request('/api/activity','POST',{action:'click'}).catch(()=>{});
+ if(!own()&&browserCoin==='qtc')request('/api/activity','POST',{action:'click'}).catch(()=>{});
 };
 async function pulse(){if(!tracking)return;try{await request('/api/activity','POST',{action:'presence',id:sessionId,label:$('deviceLabel').value});$('presenceStatus').textContent='Вкладка передаёт статус, не статус майнинга'}catch{$('presenceStatus').textContent='Не удалось передать статус'}}
 $('presence').onclick=async()=>{tracking=!tracking;$('presence').textContent=tracking?'Отключить статус':'Поделиться статусом вкладки';if(tracking){await pulse();if(tracking)timer=setInterval(pulse,45000)}else{clearInterval(timer);$('presenceStatus').textContent='Не подключено';try{await request('/api/activity','POST',{action:'leave',id:sessionId})}catch{notice('Статус исчезнет по тайм-ауту')}}};

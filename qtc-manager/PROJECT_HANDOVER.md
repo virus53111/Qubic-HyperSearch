@@ -37,3 +37,6 @@ Owner explicitly supplied CPAY public receiving address cryptix:qq9dhzunkanvg3c6
 
 ## 0.1.8 — TRAI payout default
 Owner supplied public Tenrai address trai1qyq44gxlpp0wv2wehu3ld83j8r68l97anqj9n9w69pdeq8zcm06m2q6v6s0n0nc0dstq5kqv0k; Bech32m checksum checked. Web v39 and Windows source fill TRAI as well as QTC and CPAY. External miner must be manually opened and address pasted after confirming recipient; no new native TRAI engine, no verified market price. Public address only. Check release CI before changing download redirect.
+
+## 0.1.9 — single coin selector
+Web v41: QTC, CPAY and TRAI cards in browser launch screen, coin-specific wallet, consent reset when switching, fixed official external link. External miner must still be started manually. Native dashboard uses one visible ComboBox and one shared PUSK: QTC -> existing StartMining, CPAY -> existing StartCryptix, TRAI -> explicitly external browser. Disable selector/wallets during active/busy native mining; shared STOP and GPU guard unchanged. Balance QTC named explicitly. Old Multi Mining tab replaced by wallet settings; no duplicate start button. All addresses remain editable. No hidden or remote mining. CI required before updating installer route; actual CPAY/TRAI mining unverified.
