@@ -3,7 +3,7 @@
 const miners=[
 {id:'quantus-pool',coin:'quantus',ticker:'QTC',name:'Quantus Pool',algo:'QPoW',browser:'https://quantusminer.com/mine.html',native:'https://quantusminer.com/native',note:'Текущий пул HyperSearch. Нативный CUDA-клиент HyperSearch уже существует.',feeNote:'Уточни комиссии пула и клиента.'},
 {id:'minequantus',coin:'quantus',ticker:'QTC',name:'MineQuantus / Quanpool',algo:'QPoW',browser:'https://minequantus.com/',native:'https://www.quantus.com/',note:'Другой браузерный движок и другой пул. Нативный режим — внешний клиент Quantus; совместимость с Quanpool проверяй отдельно.',feeNote:'Есть взнос MineQuantus: проверь процент перед Start.'},
-{id:'cryptix',coin:'cryptix',ticker:'CPAY',name:'Cryptix',algo:'Cryptix OX8',browser:'https://browserminer.cryptix-network.org/',native:'https://www.cryptix-network.org/downloads',note:'CPU / WebGPU; отдельный CPAY-кошелёк и настройка пула.',feeNote:'Проверь выбранный PPLNS / SOLO пул.'},
+{id:'cryptix',coin:'cryptix',ticker:'CPAY',name:'Cryptix',algo:'Cryptix OX8',browser:'https://browserminer.cryptix-network.org/',native:'https://www.cryptix-network.org/downloads',note:'CPU / WebGPU; отдельный CPAY-кошелёк. В HyperSearch 0.1.6 есть экспериментальный встроенный NVIDIA CUDA.',feeNote:'Проверь выбранный PPLNS / SOLO пул.'},
 {id:'tenrai',coin:'tenrai',ticker:'TRAI',name:'Tenrai',algo:'TenQ',browser:'https://miner.tenrai-technologies.org/',native:'https://docs.tenrai-technologies.org/use/mining/start-mining/',note:'CPU / WebGPU, нативный CUDA / OpenCL. Требуется память для набора данных.',feeNote:'Курс и ликвидность могут быть недоступны.'}
 ];
 const guides={
