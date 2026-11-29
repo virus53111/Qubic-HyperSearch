@@ -23,8 +23,8 @@ internal sealed partial class Manager
     }
     void RefreshCoinControls()
     {
-        start.Text="ПУСК "+(SelectedCoin==2?"TRAI":SelectedCoin==1?"CPAY":"QTC");
-        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",_=>"TRAI · встроенный WebGPU / WASM"};
+        start.Text="ПУСК "+(SelectedCoin==2?(traiMode.SelectedIndex==2?"TRAI HYBRID":"TRAI"):SelectedCoin==1?"CPAY":"QTC");
+        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
         traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin==0?"QTC":SelectedCoin==1?"CPAY":"TRAI");
     }
     bool ValidSelectedAddress(string address)=>SelectedCoin switch{0=>Program.ValidAddress(address),1=>CryptixEngine.ValidAddress(address),_=>Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z")};

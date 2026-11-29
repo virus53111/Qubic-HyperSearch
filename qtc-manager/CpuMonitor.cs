@@ -32,14 +32,14 @@ internal static class CpuMonitor
         return await Task.WhenAny(work,Task.Delay(3000))==work?await work:null;
     }
     internal static bool Safe(decimal? t,bool starting)=>t.HasValue&&(starting?t.Value<=75:t.Value<85);
-    internal record Snapshot(decimal? Cpu,decimal Gpu,decimal GpuWatts,DateTimeOffset At,bool CpuRequired,DateTimeOffset? Deadline);
+    internal record Snapshot(decimal? Cpu,decimal Gpu,decimal GpuWatts,DateTimeOffset At,bool CpuRequired);
     internal static string FilePath(string profile)=>Path.Combine(profile,"temperatures.json");
-    internal static void Write(string profile,decimal? cpu,Program.Gpu gpu,bool required,DateTimeOffset? deadline){
+    internal static void Write(string profile,decimal? cpu,Program.Gpu gpu,bool required){
         Directory.CreateDirectory(profile);string target=FilePath(profile),temp=target+".tmp";
-        File.WriteAllText(temp,JsonSerializer.Serialize(new Snapshot(cpu,gpu.Temp,gpu.Watts,DateTimeOffset.UtcNow,required,deadline)));File.Move(temp,target,true);
+        File.WriteAllText(temp,JsonSerializer.Serialize(new Snapshot(cpu,gpu.Temp,gpu.Watts,DateTimeOffset.UtcNow,required)));File.Move(temp,target,true);
     }
     internal static Snapshot? Latest(string profile){
-        try{var s=JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(FilePath(profile)));if(s==null||DateTimeOffset.UtcNow-s.At>TimeSpan.FromSeconds(12)||s.At>DateTimeOffset.UtcNow.AddSeconds(1)||(s.CpuRequired&&!Safe(s.Cpu,false))||(s.Cpu.HasValue&&!Safe(s.Cpu,false))||(!s.CpuRequired&&(!s.Deadline.HasValue||DateTimeOffset.UtcNow>=s.Deadline.Value))||s.Gpu>=75||s.GpuWatts>125)return null;return s;}catch{return null;}
+        try{var s=JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(FilePath(profile)));if(s==null||DateTimeOffset.UtcNow-s.At>TimeSpan.FromSeconds(12)||s.At>DateTimeOffset.UtcNow.AddSeconds(1)||(s.CpuRequired&&!Safe(s.Cpu,false))||(s.Cpu.HasValue&&!Safe(s.Cpu,false))||s.Gpu>=75||s.GpuWatts>125)return null;return s;}catch{return null;}
     }
     internal static bool SelfTest()=>ValidTemperature("/intelcpu/0/temperature/1","Temperature",61.5f)==61.5m&&ValidTemperature("/nvidiagpu/0/temperature/0","Temperature",61.5f)==null&&ValidTemperature("/intelcpu/0/temperature/1","Load",61.5f)==null&&!Safe(null,false)&&!Safe(85,false)&&!Safe(76,true)&&Safe(75,true);
 }
@@ -50,10 +50,10 @@ internal sealed partial class Manager
     bool cpuReading;
     async Task<decimal?> RefreshCpu(){
         if(cpuReading)return null;cpuReading=true;
-        try{var v=await CpuMonitor.ReadAsync();if(!IsDisposed)cpuTelemetry.Text=v.HasValue?$"CPU: {v.Value:0.0} °C":"CPU: нет датчика · ограниченный режим TRAI";return v;}finally{cpuReading=false;}
+        try{var v=await CpuMonitor.ReadAsync();if(!IsDisposed)cpuTelemetry.Text=v.HasValue?$"CPU: {v.Value:0.0} °C":"CPU: нет датчика · лимит 50% нагрузки TRAI";return v;}finally{cpuReading=false;}
     }
     void BuildTraiMode(FlowLayoutPanel panel){
-        traiMode.Items.AddRange(new object[]{"CPU · WASM","GPU · WebGPU","CPU + GPU · HYBRID"});traiMode.SelectedIndex=0;
+        traiMode.Items.AddRange(new object[]{"CPU · WASM","GPU · WebGPU","CPU + GPU · HYBRID"});traiMode.SelectedIndex=0;traiMode.SelectedIndexChanged+=(_,_)=>RefreshCoinControls();
         panel.Controls.Add(traiMode);panel.Controls.Add(cpuTelemetry);
     }
 }
