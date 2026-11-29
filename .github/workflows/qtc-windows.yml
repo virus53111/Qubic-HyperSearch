@@ -57,8 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.17'
+          $tag = 'qtc-v0.1.18'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.17 (experimental)" --notes "Unified selector QTC/CPAY/TRAI and shared start button; TRAI CPU/GPU/hybrid visible WebView2 sessions (not native CUDA), optional CPU sensor; when unavailable, hard cap 50% CPU, no session timer; GPU protection retained; pre-filled public addresses, visible/editable recipient, copy address and confirmation before external launch. Existing native engines and GPU protection unchanged. WebView2 runtime required, local mining not tested in CI. Unsigned; offline CI only." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.18 (experimental)" --notes "Unified selector QTC/CPAY/TRAI and shared start button; TRAI CPU/GPU/hybrid visible WebView2 sessions (not native CUDA), optional CPU sensor; when unavailable, hard cap 50% CPU, no session timer; GPU protection retained; pre-filled public addresses, visible/editable recipient, copy address and confirmation before external launch. Existing native engines and GPU protection unchanged. WebView2 runtime required, local mining not tested in CI. Unsigned; offline CI only." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
