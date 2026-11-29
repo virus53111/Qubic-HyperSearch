@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.15";
+    internal const string Version = "0.1.16";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -252,9 +252,9 @@ internal sealed partial class Manager : Form
         if(!p.Start())throw new IOException("Не удалось запустить nvidia-smi.");
         var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
         using var cts=new CancellationTokenSource(3000);
-        try{await p.WaitForExitAsync(cts.Token);}catch{try{p.Kill(true);}catch{}throw;}
-        var output=await stdout;await stderr;
-        if(p.ExitCode!=0)throw new IOException("Не удалось получить телеметрию.");
+        try{await p.WaitForExitAsync(cts.Token);}catch(OperationCanceledException e){try{p.Kill(true);}catch{}throw new TimeoutException("nvidia-smi не ответил за 3 секунды.",e);}catch{try{p.Kill(true);}catch{}throw;}
+        var output=await stdout;var error=await stderr;
+        if(p.ExitCode!=0)throw new IOException("nvidia-smi код "+p.ExitCode+": "+error.Trim().Substring(0,Math.Min(300,error.Trim().Length)));
         return Program.ParseGpu(output);
     }
     void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=!active&&!busy;RefreshCoinControls();}
@@ -293,15 +293,37 @@ internal sealed partial class Manager : Form
         }catch(Exception e){Add("Старт: "+e.Message+". Не отключайте защиту Windows.");StopMining("Запуск отменён.");}
         finally{busy=false;SetControls(miner!=null);}
     }
+    DateTimeOffset traiLastGpuAt;
     async Task CheckMining(){
         if(busy||miner==null)return;
-        busy=true;var current=miner;
+        busy=true;var current=miner;string stage="проверка процесса";
         try{
-            if(current.HasExited){StopMining("Ядро завершилось.");return;}
-            var g=await ReadGpu();if(miner!=current||IsDisposed)return;ShowGpu(g);
-            if(!Program.Safe(g,false)){StopMining("Защитная остановка: температура, мощность, драйвер или лимит.");return;}
-            if(activeCoin=="TRAI"){var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;if((traiCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}CpuMonitor.Write(traiWebProfile,cpu,g,traiCpuRequired);}
-        }catch{if(miner==current)StopMining("Потерян контроль телеметрии.");}
+            if(current.HasExited){
+                string reason="Ядро завершилось (код "+current.ExitCode+").";
+                if(activeCoin=="TRAI"&&traiWebProfile!=null){try{reason+=" "+File.ReadAllText(CpuMonitor.ExitPath(traiWebProfile));}catch{}}
+                StopMining(reason);return;
+            }
+            stage="nvidia-smi";
+            Program.Gpu g;
+            try{g=await ReadGpu();}
+            catch(Exception e) when(activeCoin=="TRAI" && miner==current && DateTimeOffset.UtcNow-traiLastGpuAt<TimeSpan.FromSeconds(8)){
+                Add("Телеметрия GPU: "+e.GetType().Name+": "+e.Message+" Повторный опрос в пределах 12 с.");
+                state.Text="TRAI · повторный опрос GPU";
+                g=await ReadGpu();
+            }
+            var measuredAt=DateTimeOffset.UtcNow;
+            if(miner!=current||IsDisposed)return;ShowGpu(g);
+            if(!Program.Safe(g,false)){StopMining($"Защитная остановка GPU: {g.Temp:0.0} °C, {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт, драйвер {g.Driver}.");return;}
+            if(activeCoin=="TRAI"){
+                traiLastGpuAt=measuredAt;stage="датчик CPU";
+                var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;
+                if((traiCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}
+                stage="передача телеметрии окну TRAI";
+                await CpuMonitor.WriteAsync(traiWebProfile,cpu,g,traiCpuRequired,measuredAt);
+                if(miner!=current||IsDisposed)return;
+                state.Text="TRAI · окно активно";
+            }
+        }catch(Exception e){if(miner==current)StopMining("Потерян контроль телеметрии ["+stage+"]: "+e.GetType().Name+": "+e.Message);}
         finally{busy=false;if(!IsDisposed)SetControls(miner!=null);}
     }
     bool StopMining(string reason){

@@ -19,6 +19,8 @@ internal sealed class TraiWindow : Form
     readonly Label status=new(){AutoSize=true,ForeColor=Color.Gainsboro};
     readonly Button load=new(){Text="Открыть майнер внутри HyperSearch",AutoSize=true};
     bool loading;
+    CpuMonitor.Snapshot? lastSnapshot;
+    void CloseWithReason(string reason){CpuMonitor.RecordExit(profile,reason);Close();}
     internal static bool ValidAddress(string a)=>Regex.IsMatch(a,@"\Atrai1[ac-hj-np-z02-9]{20,170}\z");
     internal static bool AllowedNavigation(string s)=>Uri.TryCreate(s,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.Host=="miner.tenrai-technologies.org"&&u.IsDefaultPort&&string.IsNullOrEmpty(u.UserInfo);
     internal static bool SelfTest()=>ValidAddress(Program.DefaultTraiWallet)&&!ValidAddress("trai1;cmd")&&AllowedNavigation(Origin)&&!AllowedNavigation("https://miner.tenrai-technologies.org.evil.example/")&&!AllowedNavigation("http://miner.tenrai-technologies.org/")&&!AllowedNavigation("https://miner.tenrai-technologies.org:444/");
@@ -34,7 +36,7 @@ internal sealed class TraiWindow : Form
         top.Controls.Add(status,0,2);status.Text="Не запущен. Проверь режим и адрес.";top.Controls.Add(temps,0,3);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill};
         var copy=new Button{Text="Копировать адрес TRAI",AutoSize=true};copy.Click+=(_,_)=>{try{Clipboard.SetText(address);status.Text="Адрес скопирован. Вставь и проверь его в Mining address.";}catch{status.Text="Скопируй адрес из поля выше.";}};
-        var stop=new Button{Text="СТОП / закрыть TRAI",AutoSize=true};stop.Click+=(_,_)=>Close();
+        var stop=new Button{Text="СТОП / закрыть TRAI",AutoSize=true};stop.Click+=(_,_)=>CloseWithReason("Остановлено пользователем в окне TRAI.");
         buttons.Controls.Add(load);buttons.Controls.Add(copy);buttons.Controls.Add(stop);
         var panes=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=views.Length,RowCount=2};
         panes.RowStyles.Add(new RowStyle(SizeType.Absolute,32));panes.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -46,7 +48,19 @@ internal sealed class TraiWindow : Form
         }
         layout.Controls.Add(top,0,0);layout.Controls.Add(buttons,0,1);layout.Controls.Add(panes,0,2);Controls.Add(layout);
         load.Click+=async(_,_)=>await LoadMiner();
-        parentWatch.Tick+=(_,_)=>{try{using var p=Process.GetProcessById(parentId);if(p.HasExited){Close();return;}var s=CpuMonitor.Latest(profile);if(s==null){Close();return;}temps.Text=(s.Cpu.HasValue?$"CPU {s.Cpu:0.0} °C":"CPU: — (нет датчика)")+$"  |  GPU {s.Gpu:0.0} °C  |  GPU {s.GpuWatts:0.0} W"+(s.CpuRequired?"  |  защита CPU/GPU":"  |  GPU-защита · CPU до 50% · без таймера");}catch{Close();}};
+        parentWatch.Tick+=(_,_)=>{
+            try{using var p=Process.GetProcessById(parentId);if(p.HasExited){CloseWithReason("Родительский процесс завершён.");return;}}
+            catch(Exception e){CloseWithReason("Родитель недоступен: "+e.Message);return;}
+            string? readError=null;
+            try{
+                var s=CpuMonitor.Latest(profile);
+                if(!CpuMonitor.FreshSafe(s,DateTimeOffset.UtcNow)){CloseWithReason("Недействительный или просроченный снимок температур (12 с).");return;}
+                lastSnapshot=s;
+            }catch(Exception e){readError=e.GetType().Name+": "+e.Message;}
+            var latest=lastSnapshot;
+            if(latest==null||!CpuMonitor.FreshSafe(latest,DateTimeOffset.UtcNow)){CloseWithReason("Телеметрия окна потеряна: "+(readError??"нет свежего снимка"));return;}
+            temps.Text=(latest.Cpu.HasValue?$"CPU {latest.Cpu:0.0} °C":"CPU: — (нет датчика)")+$"  |  GPU {latest.Gpu:0.0} °C  |  GPU {latest.GpuWatts:0.0} W"+(latest.CpuRequired?"  |  защита CPU/GPU":"  |  GPU-защита · CPU до 50% · без таймера")+(readError!=null?"  |  повтор чтения":"");
+        };
         Shown+=async(_,_)=>{parentWatch.Start();await LoadMiner();};
         FormClosing+=(_,_)=>{parentWatch.Stop();foreach(var v in views)try{v.Dispose();}catch{}};
     }
@@ -64,7 +78,7 @@ internal sealed class TraiWindow : Form
             core.NewWindowRequested+=(_,e)=>e.Handled=true;
             core.DownloadStarting+=(_,e)=>e.Cancel=true;
             core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
-            core.ProcessFailed+=(_,_)=>{if(!IsDisposed)BeginInvoke((Action)(()=>{status.Text="WebView2 завершился с ошибкой. Закрой сеанс.";Close();}));};
+            core.ProcessFailed+=(_,e)=>{if(!IsDisposed)BeginInvoke((Action)(()=>CloseWithReason("WebView2: "+e.ProcessFailedKind)));};
             core.NavigationCompleted+=(_,e)=>{status.Text=e.IsSuccess?"Проверь адрес, режим и имя воркера. Запуск только кнопкой Start на странице.":"Ошибка загрузки официального майнера: "+e.WebErrorStatus;};
             core.Navigate(Origin);}load.Text="Майнер открыт";
         }catch(Exception e){if(!IsDisposed){status.Text="WebView2 недоступен: "+e.Message;MessageBox.Show(this,"Требуется исправный Microsoft Edge WebView2 Runtime. Майнинг не запущен.\n"+e.Message,"Tenrai",MessageBoxButtons.OK,MessageBoxIcon.Warning);Close();}}
@@ -85,16 +99,16 @@ internal sealed partial class Manager
             traiCpuRequired=cpu.HasValue;
             if(!Program.Safe(g,true))throw new InvalidOperationException("Старт запрещён: NVIDIA GPU ≤60 °C, лимит ≤110 Вт, мощность ≤125 Вт, драйвер 580+.");
             if(MessageBox.Show(this,"Открыть TRAI в режиме "+selectedMode.ToUpperInvariant()+" (WebGPU/WASM, не нативный CUDA)?\n\nПолучатель: "+address+"\nПроверь адрес внутри майнера перед Start. Закрой другие майнеры. Подтверди разрешение владельца устройства. Электричество оплачивает владелец, доход не гарантирован. Защита NVIDIA активна. Если датчик CPU доступен, стоп при ≥85 °C или его потере. Без датчика CPU: ограничение CPU всего сеанса до 50% ; таймера нет, температура CPU неизвестна. Не оставляй CPU под длительной нагрузкой без проверки охлаждения. Для HYBRID вручную запусти CPU слева, GPU справа; не запускай два GPU-майнера.\nСТОП в HyperSearch закрывает весь этот сеанс.","Подтверждение TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            g=await ReadGpu();ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))||(traiCpuRequired&&!cpu.HasValue))throw new IOException("Условия безопасного старта изменились.");
+            g=await ReadGpu();var measuredAt=DateTimeOffset.UtcNow;ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))||(traiCpuRequired&&!cpu.HasValue))throw new IOException("Условия безопасного старта изменились.");
             traiCpuRequired=cpu.HasValue;
             var executable=Environment.ProcessPath??throw new IOException("Не найден файл HyperSearch.");
-            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);CpuMonitor.Write(traiWebProfile,cpu,g,traiCpuRequired);
+            var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);await CpuMonitor.WriteAsync(traiWebProfile,cpu,g,traiCpuRequired,measuredAt);
             var psi=new ProcessStartInfo(executable){UseShellExecute=false};
             foreach(var arg in new[]{"--trai-window",address,Environment.ProcessId.ToString(),session,selectedMode})psi.ArgumentList.Add(arg);
             activeCoin="TRAI";job=new LifetimeJob();if(!traiCpuRequired)job.LimitCpu(5000);var child=new Process{StartInfo=psi};
             try{if(!child.Start())throw new IOException("Не удалось открыть встроенный TRAI.");miner=child;job.Add(child);}
             catch{try{if(!child.HasExited)child.Kill(true);}catch{}if(miner==null)child.Dispose();throw;}
-            ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();timer.Start();state.Text="TRAI · "+selectedMode.ToUpperInvariant()+" · запусти майнер внутри";Add("TRAI WebView2: подтверждённый адрес "+address+"; ожидаем ручной Start.");
+            traiLastGpuAt=measuredAt;ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();timer.Start();state.Text="TRAI · "+selectedMode.ToUpperInvariant()+" · запусти майнер внутри";Add("TRAI WebView2: подтверждённый адрес "+address+"; ожидаем ручной Start.");
         }catch(Exception e){Add("TRAI: "+e.Message);StopMining("Запуск TRAI отменён.");MessageBox.Show(this,e.Message,"TRAI — не удалось запустить",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         finally{busy=false;SetControls(miner!=null);}
     }
