@@ -166,3 +166,7 @@ CI 46180745759 and 46180544067 completed successfully; 46180226672 cancelled, no
 
 ### Overlapped grading recurrence (2026-11-29)
 Latest six CI runs unchanged; previous negative studies already recorded. Isolated CUDA experiment overlaps grading of prior state with computation of next state, using one block-wide vote/barrier per tick instead of two. Discards speculative next state on terminal grade; final slice state graded exactly once. CI compiles and runs CPU scheduling model against independent reference on 12 fixtures × 3 slice lengths; GPU benchmark optional, not executed by CI, alternating four paired runs on 108 fixtures. No production changes, no installer, no mining. GPU performance and paid yield unmeasured; require full canonical walk validation before adoption.
+
+
+## 2026-11-29 — Quantus QTC
+Windows and browser mining are separate from Pearl. For current context read [qtc-manager/PROJECT_HANDOVER.md](qtc-manager/PROJECT_HANDOVER.md) and [qtc-manager/README.md](qtc-manager/README.md). User verified Windows 0.1.1 at 110 MH/s, 58 C, 100 W and accepted shares. No payout verified. 0.1.2 dashboard/forecast work recorded there.

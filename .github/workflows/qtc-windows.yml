@@ -57,8 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.1'
+          $tag = 'qtc-v0.1.2'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.1 (experimental)" --notes "Visible installer and opt-in verified official engine download on first start. Explicit verified installer updates. Power cap and temperature supervision unchanged. Unsigned; no GPU or payout test in CI." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.2 (experimental)" --notes "Tabbed dashboard, GPU metrics, session graph and read-only revenue estimate from network and price. Manual tariff and whole-PC watts. Mining engine and safeguards unchanged. Unsigned; no live GPU or payout test in CI." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

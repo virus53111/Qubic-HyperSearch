@@ -10,3 +10,6 @@ A separate visible Windows x64 controller for voluntarily authorized local Quant
 
 ## 0.1.1 — простой установщик
 Стандартный Inno Setup для текущего пользователя и ярлык на рабочем столе. ПУСК показывает адрес получателя, расходы, явное разрешение и только после согласия загружает официальный v1.0.8 по HTTPS в локальный каталог, с ограничением размера и закреплённой SHA-256; затем повторно проверяет хеш и условия безопасности. Кнопка подготовки ядра только скачивает с согласия, не майнит. Нет автозапуска, скрытой установки, обхода Windows Security или раздачи стороннего бинарника. Обновление проверяет релизы qtc-v, размер, точный URL и SHA-256 GitHub, предлагает запуск обычного видимого установщика только после согласия. Сохраняется имя воркера. Драйвер 580+, лимит GPU <=110 W, стоп 75 C, до 60 минут; настройки оборудования не меняются. CI проверяет сборку и установку без майнинга и сетевой загрузки ядра. Реальный GPU запуск не проверен.
+
+## 0.1.2
+Dashboard tabs, fixed metric cards, local graph, forecast and user-editable tariff, whole-PC watts and EUR override. See PROJECT_HANDOVER.md. No engine/safety changes. Pool actual stats only via official network address page; no invented balances. CI tests forecast parser and math; live API availability and UI on user's hardware remain unverified.

@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.1";
+    internal const string Version = "0.1.2";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";
@@ -57,7 +57,7 @@ internal static class Program
                 try{ParseGpu(bad);return 3;}catch(FormatException){}
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
-            if(!VerifiedDownloads.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
@@ -106,7 +106,7 @@ internal sealed class LifetimeJob: IDisposable
     public void Dispose()=>handle.Dispose();
 }
 
-internal sealed class Manager : Form
+internal sealed partial class Manager : Form
 {
     readonly TextBox wallet=new(){Width=470,Text=Program.DefaultWallet,MaxLength=80};
     readonly TextBox worker=new(){Width=240,MaxLength=32};
@@ -143,36 +143,19 @@ internal sealed class Manager : Form
     public Manager()
     {
         Text="HyperSearch / Quantus Mining "+Program.Version;
-        Size=new Size(850,700); MinimumSize=new Size(650,620);
-        Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(241,246,244);
         worker.Text=WorkerName();
         engine.Text=File.Exists(EnginePath)?EnginePath:"";
-        var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(14)};
-        outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var top=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1};
-        var heading=Caption("HYPERSEARCH  /  QUANTUS QTC  /  NVIDIA CUDA");heading.Font=new Font(Font,FontStyle.Bold);
-        top.Controls.Add(heading);
-        top.Controls.Add(Caption("Получатель всех начислений (публичный адрес, виден перед запуском)"));
-        top.Controls.Add(wallet);
-        top.Controls.Add(Caption("Уникальное имя воркера"));top.Controls.Add(worker);
-        top.Controls.Add(Caption("CUDA v1.0.8 — проверенная загрузка при первом запуске"));
-        top.Controls.Add(engine);
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true};
-        buttons.Controls.AddRange(new Control[]{docs,choose,start,stop,update,browser,pool});
-        top.Controls.Add(buttons);top.Controls.Add(state);top.Controls.Add(telemetry);top.Controls.Add(stats);
-        top.Controls.Add(Caption("Только локальный запуск. Сессия до 60 мин; лимит GPU ≤110 Вт; стоп при 75 °C."));
-        outer.Controls.Add(top,0,0);outer.Controls.Add(log,0,1);Controls.Add(outer);
+        BuildDashboard();
         docs.Click+=async(_,_)=>await PrepareEngine();
         update.Click+=async(_,_)=>await UpdateProgram();
         browser.Click+=(_,_)=>Open(Program.Browser);
-        pool.Click+=(_,_)=>{if(Program.ValidAddress(wallet.Text.Trim()))Open("https://quantusminer.com/miner?address="+Uri.EscapeDataString(wallet.Text.Trim()));};
+        pool.Click+=(_,_)=>{if(Program.ValidAddress(wallet.Text.Trim()))Open("https://quantusminer.com/network?address="+Uri.EscapeDataString(wallet.Text.Trim()));};
         choose.Click+=(_,_)=>Open(Program.Docs);
         start.Click+=async(_,_)=>await StartMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}};
-        FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна."))e.Cancel=true;};
+        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();await RefreshMarket();}};
+        FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();};
         Add("Майнинг не запущен. Перед стартом остановите другие майнеры, включая браузер.");
     }
     void Open(string url){try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){Add(e.Message);}}
@@ -182,12 +165,12 @@ internal sealed class Manager : Form
         if(InvokeRequired){try{BeginInvoke((Action)(()=>Add(s)));}catch{}return;}
         if(log.TextLength>100000)log.Clear();
         log.AppendText(s+Environment.NewLine);
+        log.SelectionStart=log.TextLength;log.ScrollToCaret();
         if(miner==null)return;
         var rate=Regex.Match(s,@"([0-9]+(?:\.[0-9]+)?)\s+MH/s",RegexOptions.CultureInvariant);
         var ok=Regex.Match(s,@"\baccepted=(\d+)");
         var bad=Regex.Match(s,@"\brejected=(\d+)");
-        if(rate.Success&&ok.Success&&bad.Success)
-            stats.Text="Хешрейт: "+rate.Groups[1].Value+" MH/s | Accepted: "+ok.Groups[1].Value+" | Rejected: "+bad.Groups[1].Value;
+        if(rate.Success&&ok.Success&&bad.Success)RecordSample(rate.Groups[1].Value,ok.Groups[1].Value,bad.Groups[1].Value,s);
     }
     async Task EnsureEngine()
     {
@@ -238,7 +221,7 @@ internal sealed class Manager : Form
         }catch(Exception e){Add("Обновление отменено: "+e.Message+". Не отключайте защиту Windows.");}
         finally{busy=false;if(!IsDisposed){state.Text="Остановлен";SetControls(false);}}
     }
-    void ShowGpu(Program.Gpu g)=>telemetry.Text=$"{g.Name} | {g.Temp:0.0} °C | {g.Watts:0.0} W | лимит {g.Limit:0} W | драйвер {g.Driver}";
+    void ShowGpu(Program.Gpu g){telemetry.Text=$"{g.Name} | {g.Temp:0.0} °C | {g.Watts:0.0} W | лимит {g.Limit:0} W | драйвер {g.Driver}";RecordGpu(g);}
     static async Task<Program.Gpu> ReadGpu()
     {
         var p1=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
@@ -286,7 +269,7 @@ internal sealed class Manager : Form
             process.BeginOutputReadLine();process.BeginErrorReadLine();
             deadline=DateTime.UtcNow.AddHours(1);
             state.Text="Майнинг QTC — локальный сеанс";
-            stats.Text="Хешрейт: — | Accepted: — | Rejected: —";
+            ResetSessionMetrics();displayTimer.Start();
             Add("SHA-256 совпала. Получатель подтверждён: "+address);
             timer.Start();
         }catch(Exception e){Add("Старт: "+e.Message+". Не отключайте защиту Windows.");StopMining("Запуск отменён.");}
@@ -311,6 +294,6 @@ internal sealed class Manager : Form
             }catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        state.Text="Остановлен";SetControls(false);Add(reason);return true;
+        state.Text="Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
     }
 }
