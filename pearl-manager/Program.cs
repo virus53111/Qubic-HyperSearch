@@ -89,7 +89,7 @@ internal sealed class Manager : Form {
             var address=wallet.Text.Trim().ToLowerInvariant();var name=worker.Text.Trim();
             var arguments=Program.Args(address,name);
             if(!File.Exists(exe.Text)||!string.Equals(Path.GetFileName(exe.Text),"SRBMiner-MULTI.exe",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Выберите скачанный с официальной страницы майнер.");
-            foreach(var p in Process.GetProcessesByName("SRBMiner-MULTI")){p.Dispose();throw new InvalidOperationException("SRBMiner уже запущен. Сначала остановите его.");}
+            foreach(var existing in Process.GetProcessesByName("SRBMiner-MULTI")){existing.Dispose();throw new InvalidOperationException("SRBMiner уже запущен. Сначала остановите его.");}
             int temp=await Temperature();
             if(IsDisposed||Disposing)return;
             if(temp>60)throw new InvalidOperationException("GPU горячее 60°C. Дождитесь охлаждения.");
