@@ -158,7 +158,9 @@ internal sealed partial class Manager {
     }
     void ClearFleet(){fleetRows=null;fleetAt=DateTime.MinValue;fleetList.Items.Clear();fleetTotal.Text=fleetEstimate.Text="—";}
     void ReadFleet(JsonElement rows){
-        fleetRows=FleetModel.Workers(rows);fleetAt=DateTime.UtcNow;
+        var latest=FleetModel.Workers(rows);fleetAt=DateTime.UtcNow;
+        if(fleetRows!=null&&fleetRows.SequenceEqual(latest))return;
+        fleetRows=latest;
         fleetList.BeginUpdate();try{
             fleetList.Items.Clear();
             foreach(var w in fleetRows.OrderByDescending(x=>x.Status=="online").ThenBy(x=>x.Name,StringComparer.Ordinal).Take(10000)){
@@ -169,20 +171,19 @@ internal sealed partial class Manager {
         }finally{fleetList.EndUpdate();}
     }
     void RenderFleetEstimate(EarningsModel.Network? n,decimal? eur){
-        fleetTotal.Text=fleetEstimate.Text="—";
-        if(fleetRows==null||DateTime.UtcNow-fleetAt>TimeSpan.FromMinutes(3))return;
+        if(fleetRows==null||DateTime.UtcNow-fleetAt>TimeSpan.FromMinutes(3)){SetLabel(fleetTotal,"—");SetLabel(fleetEstimate,"—");return;}
         var th=FleetModel.Total(fleetRows);
-        if(!th.HasValue)return;
-        fleetTotal.Text=th.Value.ToString("0.00")+" TH/s";
+        if(!th.HasValue){SetLabel(fleetTotal,"—");SetLabel(fleetEstimate,"—");return;}
+        SetLabel(fleetTotal,th.Value.ToString("0.00")+" TH/s");
         // Replace only our own pool row in a separately labelled estimate. Other workers use their pool averages.
         decimal estimated=th.Value;
         var own=fleetRows.Where(w=>w.Name==worker.Text.Trim()&&w.Status=="online").ToArray();
         bool local=miner!=null&&sessionRate.HasValue&&DateTime.UtcNow-localRateAt<TimeSpan.FromMinutes(2)&&own.Length==1&&own[0].Th.HasValue;
         if(local)estimated=estimated-own[0].Th!.Value+sessionRate!.Value;
-        if(n==null){fleetEstimate.Text=estimated.ToString("0.00")+" TH/s";return;}
+        if(n==null){SetLabel(fleetEstimate,estimated.ToString("0.00")+" TH/s");return;}
         var prl=EarningsModel.Daily(estimated,n);
-        if(!prl.HasValue)return;
-        fleetEstimate.Text=estimated.ToString("0.00")+" TH/s\n"+prl.Value.ToString("0.0000")+" PRL"+(eur.HasValue?" / "+(prl.Value*eur.Value).ToString("0.00")+" €":"")+(local?" · лок.+пул":" · пул");
+        if(!prl.HasValue){SetLabel(fleetEstimate,"—");return;}
+        SetLabel(fleetEstimate,estimated.ToString("0.00")+" TH/s\n"+prl.Value.ToString("0.0000")+" PRL"+(eur.HasValue?" / "+(prl.Value*eur.Value).ToString("0.00")+" €":""));
     }
     void ExportWallet(){
         string address=wallet.Text.Trim().ToLowerInvariant();

@@ -19,3 +19,7 @@ Live OHLC candles (CoinGecko pearl-2 EUR, one day), compact local event feed, re
 
 ## 0.1.6
 CoinGecko 429 observed. Coinbase PEARL-USD product, 15m candles, ticker and USD/EUR rates verified via public API; PRLUSDT is a different asset (Perle), never used. USD candles explicitly labeled; EUR estimate uses USD/EUR current rate, fallback CoinGecko pearl-2. Pool actual 30m zero retained; separate fleet estimate replaces only matching online local worker row with recent local rate, no double count. Payout timing estimated from confirmed balance and local forecast; automatic hourly threshold payouts per Kryptex Pearl guide. No clocks, power or mining changes. No speedup claim.
+
+
+## 0.1.7
+User reported flicker/clipping on 0.1.6. Root cause candidate: periodic clearing/reassigning forecast and fleet labels plus AutoSize layout, not a proven GPU failure. Replaced long dynamic layout with fixed-height buffered tables, fixed toolbar and six tabs, changed-only forecast values and worker list, local rate parsed without triggering full layout each log line. Added GPU TH/s/W diagnostic from actual local hashrate and NVIDIA power, not a whole-PC measurement. Layout-only mode exercises form at 1024x720 and 800x600 without network/mining/settings. Engine, consent, temperatures and session limit unchanged. No measured speedup. Current user report: 44.68 TH/s, projected 0.366369 PRL/day, 0.5614 EUR/day. Live pool at check 3 accepted, 0 stale/invalid, 0.000959786758229955 pending, 0 confirmed and 0 payouts; worker offline. No real payout proof.

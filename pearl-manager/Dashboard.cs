@@ -38,63 +38,131 @@ internal sealed partial class Manager {
     decimal? euroPrice;
     bool marketBusy;
     decimal? maturationSeconds;
-    static Label Value()=>new(){AutoSize=true,Text="—",Font=new Font("Segoe UI",18,FontStyle.Bold),ForeColor=Ink,Margin=new Padding(0,6,0,2)};
+    static Label Value()=>new(){AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,Text="—",Font=new Font("Segoe UI",15,FontStyle.Bold),ForeColor=Ink,Margin=new Padding(0,2,0,0)};
     static Label Caption(string s)=>new(){AutoSize=true,Text=s,ForeColor=Muted,Font=new Font("Segoe UI",9),Margin=new Padding(0,4,0,2)};
     static TableLayoutPanel Stack(int columns=1)=>new(){Dock=DockStyle.Fill,AutoSize=true,ColumnCount=columns,Margin=new Padding(0),Padding=new Padding(0)};
     static void StyleButton(Button b,bool primary=false){
         b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Edge;b.BackColor=primary?Accent:Surface;b.ForeColor=primary?Bg:Ink;b.Font=new Font("Segoe UI",10,FontStyle.Bold);b.Padding=new Padding(10,4,10,4);b.AutoSize=true;b.MinimumSize=new Size(0,38);
     }
+
+    readonly Label efficiency=Value();
+    readonly TabControl sections=new(){Dock=DockStyle.Fill};
+    static void SetLabel(Label l,string value){if(l.Text!=value)l.Text=value;}
+    static Label Note(string s)=>new(){Text=s,AutoSize=false,Dock=DockStyle.Fill,ForeColor=Muted,Font=new Font("Segoe UI",9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
+    sealed class BufferedTable:TableLayoutPanel {public BufferedTable(){DoubleBuffered=true;SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}}
+    sealed class BufferedPanel:Panel {public BufferedPanel(){DoubleBuffered=true;SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);}}
+    static BufferedTable FixedTable(int columns=1)=>new(){AutoSize=false,ColumnCount=columns,RowCount=0,Margin=new Padding(0),Padding=new Padding(0),Dock=DockStyle.Fill,GrowStyle=TableLayoutPanelGrowStyle.AddRows};
+    static void Row(TableLayoutPanel t,Control c,int height){
+        int i=t.RowCount;t.RowCount=i+1;t.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
+        c.Dock=DockStyle.Fill;t.Controls.Add(c,0,i);if(t.ColumnCount>1)t.SetColumnSpan(c,t.ColumnCount);
+        t.Height=(int)t.RowStyles.Cast<RowStyle>().Where(s=>s.SizeType==SizeType.Absolute).Sum(s=>s.Height)+t.Padding.Vertical;
+    }
     static Control Card(string title,Label value){
-        var p=new FlowLayoutPanel{FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoSize=true,Dock=DockStyle.Fill,BackColor=Surface,Padding=new Padding(14,10,14,10),Margin=new Padding(0,0,8,8)};
-        p.Controls.Add(Caption(title));p.Controls.Add(value);return p;
+        var p=FixedTable();p.BackColor=Surface;p.Padding=new Padding(12,7,12,5);p.Margin=new Padding(0,0,7,7);
+        p.RowCount=2;p.RowStyles.Add(new RowStyle(SizeType.Absolute,26));p.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        p.Controls.Add(Note(title),0,0);p.Controls.Add(value,0,1);return p;
     }
     static Control RowCards(params (string,Label)[] items){
-        var g=Stack(items.Length);foreach(var item in items){g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/items.Length));g.Controls.Add(Card(item.Item1,item.Item2));}return g;
+        var g=FixedTable(items.Length);g.RowCount=1;g.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        foreach(var item in items){g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/items.Length));g.Controls.Add(Card(item.Item1,item.Item2));}return g;
+    }
+    TableLayoutPanel Page(string title){
+        var tab=new TabPage(title){BackColor=Bg,ForeColor=Ink,Padding=new Padding(0)};
+        sections.TabPages.Add(tab);
+        var scroll=new BufferedPanel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Bg};
+        tab.Controls.Add(scroll);
+        var t=FixedTable();t.Dock=DockStyle.Top;t.Padding=new Padding(12);t.Height=24;
+        scroll.Controls.Add(t);
+        return t;
+    }
+    static Label Heading(string s)=>new(){Text=s,Font=new Font("Segoe UI",12,FontStyle.Bold),ForeColor=Accent,AutoSize=false,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+    FlowLayoutPanel Tools(params Button[] buttons){
+        var p=new FlowLayoutPanel{AutoSize=false,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0)};
+        foreach(var b in buttons){StyleButton(b,b==start);p.Controls.Add(b);}return p;
     }
     void BuildDashboard(){
-        Text="Pearl Mining Manager "+Program.Version;Width=1160;Height=850;MinimumSize=new Size(800,650);StartPosition=FormStartPosition.CenterScreen;
-        BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;
-        var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Bg};Controls.Add(scroll);
-        var root=Stack();root.Dock=DockStyle.Top;root.Padding=new Padding(20);scroll.Controls.Add(root);
-        var header=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0,0,0,12)};
-        header.Controls.Add(new Label{Text="PEARL  /  CONTROL CENTER",Font=new Font("Segoe UI",23,FontStyle.Bold),ForeColor=Accent,AutoSize=true});
-        header.Controls.Add(Caption("v"+Program.Version+"   ·   PRL / NVIDIA"));
-        root.Controls.Add(header);
-        var fields=Stack(3);fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        Text="Pearl Mining Manager "+Program.Version;Width=1160;Height=830;MinimumSize=new Size(780,600);StartPosition=FormStartPosition.CenterScreen;
+        AutoScaleMode=AutoScaleMode.Dpi;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);DoubleBuffered=true;
+        var shell=FixedTable();shell.Padding=new Padding(12);shell.RowCount=4;
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,49));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,26));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        Controls.Add(shell);
+        shell.Controls.Add(new Label{Text="PEARL  /  CONTROL CENTER   ·   "+Program.Version,Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=Accent,Dock=DockStyle.Fill,AutoEllipsis=true},0,0);
+        shell.Controls.Add(Tools(start,stop,refreshPool,updateButton),0,1);
+        state.ForeColor=Accent;state.Dock=DockStyle.Fill;state.AutoSize=false;state.AutoEllipsis=true;shell.Controls.Add(state,0,2);shell.Controls.Add(sections,0,3);
+        var overview=Page("Обзор");
+        gpu.Dock=DockStyle.Fill;gpu.AutoSize=false;gpu.ForeColor=Muted;
+        Row(overview,gpu,24);
+        Row(overview,RowCards(("Хешрейт GPU",localRate),("Температура",gpuTemp),("Мощность GPU",power),("Эффективность TH/s/Вт",efficiency)),91);
+        Row(overview,RowCards(("Время сессии",elapsed),("Воркеры онлайн",online),("Принято / отклонено",shares),("Пул / 30 мин",poolRate)),91);
+        Row(overview,Heading("ДОХОДНОСТЬ  /  ПРОГНОЗ 24/7"),30);
+        Row(overview,RowCards(("За час",hour),("За сутки",day),("За 7 дней",week),("За 30 дней",month)),104);
+        Row(overview,RowCards(("Курс PRL",priceView),("Электричество / сутки",cost),("Чистыми / сутки",net)),91);
+        forecastStatus.AutoSize=false;forecastStatus.AutoEllipsis=true;
+        Row(overview,forecastStatus,56);
+        Row(overview,Note("Эффективность относится только к GPU; чистая прибыль требует замера всего ПК. Прогноз не является фактической выплатой."),40);
+        var walletPage=Page("Баланс");
+        Row(walletPage,Heading("ПУЛ / ФАКТИЧЕСКИЕ НАЧИСЛЕНИЯ"),32);
+        Row(walletPage,RowCards(("Подтв. баланс PRL",balance),("На пуле всего",accrued),("Ожидает подтверждения",pending),("Записи выплат",paid)),91);
+        Row(walletPage,RowCards(("До выплаты PRL",payout)),91);
+        Row(walletPage,payoutBar,16);payoutNote.AutoSize=false;payoutNote.AutoEllipsis=true;Row(walletPage,payoutNote,60);
+        poolStatus.AutoSize=false;poolStatus.AutoEllipsis=true;Row(walletPage,poolStatus,48);
+        Row(walletPage,Note("Баланс, начисления и выплаты — данные всего кошелька. Полученные монеты проверяются в истории транзакций кошелька."),48);
+        var fleetPage=Page("Сеть");
+        Row(fleetPage,Heading("ВСЕ ВОРКЕРЫ КОШЕЛЬКА"),32);
+        Row(fleetPage,RowCards(("Пул · онлайн 30 мин",fleetTotal),("Оценка сети · TH/s / PRL/сут",fleetEstimate)),110);
+        fleetList.BackColor=Surface;fleetList.ForeColor=Ink;fleetList.BorderStyle=BorderStyle.FixedSingle;
+        foreach(var col in new[]{("Воркер",165),("Статус",75),("TH/s 30м",90),("Решения",80),("Агент пула",170),("Страна",70)})fleetList.Columns.Add(col.Item1,col.Item2);
+        Row(fleetPage,fleetList,270);
+        Row(fleetPage,Note("ОС и GPU других ПК неизвестны, если владелец не указал их в имени воркера. Страна — по данным пула. Без удалённого управления."),50);
+        var marketPage=Page("Рынок");
+        Row(marketPage,Heading("PEARL / СВЕЧИ 24 ЧАСА"),32);Row(marketPage,candles,240);
+        marketStatus.AutoSize=false;marketStatus.AutoEllipsis=true;Row(marketPage,marketStatus,54);
+        Row(marketPage,Heading("ПОСЛЕДНИЕ СОБЫТИЯ"),32);
+        recent.BackColor=Surface;recent.ForeColor=Ink;recent.BorderStyle=BorderStyle.None;Row(marketPage,recent,170);
+        var settings=Page("Настройки");
+        Row(settings,Heading("ПУБЛИЧНЫЙ КОШЕЛЁК И ЛОКАЛЬНЫЙ МАЙНЕР"),32);
+        var fields=FixedTable(3);fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,126));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,118));
+        fields.RowCount=3;for(int i=0;i<3;i++)fields.RowStyles.Add(new RowStyle(SizeType.Percent,100f/3));
         foreach(var t in new[]{wallet,worker,exe}){t.BackColor=Surface;t.ForeColor=Ink;t.BorderStyle=BorderStyle.FixedSingle;t.Font=new Font("Segoe UI",11);}
-        fields.Controls.Add(Caption("Получатель PRL"),0,0);fields.Controls.Add(wallet,1,0);var wlink=Link("Кошелёк",Program.WalletPage);StyleButton(wlink);fields.Controls.Add(wlink,2,0);
-        fields.Controls.Add(Caption("Имя воркера"),0,1);fields.Controls.Add(worker,1,1);
-        fields.Controls.Add(Caption("Ядро"),0,2);fields.Controls.Add(exe,1,2);StyleButton(choose);fields.Controls.Add(choose,2,2);
-        root.Controls.Add(fields);
-        var buttons=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Margin=new Padding(0,8,0,6)};
-        StyleButton(start,true);StyleButton(stop);StyleButton(download);StyleButton(refreshPool);
-        foreach(var b in new[]{start,stop,download,refreshPool,updateButton,exportButton,importButton,Link("Веб-панель",Program.Panel),Link("Пул",Program.PoolPage),Link("Калькулятор PRL",Program.PoolPage+"/mining-calculator")}){if(b!=start)StyleButton(b);buttons.Controls.Add(b);}
-        root.Controls.Add(buttons);state.ForeColor=Accent;gpu.ForeColor=Muted;root.Controls.Add(state);root.Controls.Add(gpu);
-        root.Controls.Add(MarketAndEvents());
-        root.Controls.Add(RowCards(("Локальный хешрейт",localRate),("GPU / температура",gpuTemp),("GPU / мощность",power),("Время сессии",elapsed)));
-        root.Controls.Add(RowCards(("Воркеры онлайн",online),("Принято / отклонено¹",shares),("Подтв. баланс PRL¹",balance),("Хешрейт пула 30м¹",poolRate)));
-        root.Controls.Add(poolStatus);root.Controls.Add(Caption("¹ Данные Kryptex: решения и хешрейт текущего воркера, баланс и онлайн — всего кошелька."));
-        root.Controls.Add(RowCards(("На пуле всего · PRL",accrued),("Ожидает подтверждения · PRL",pending),("Выплаты · записей",paid),("До выплаты · PRL",payout)));
-        root.Controls.Add(payoutBar);root.Controls.Add(payoutNote);
-        root.Controls.Add(FleetPanel());
-        root.Controls.Add(new Label{Text="ДОХОДНОСТЬ  /  ПРОГНОЗ 24/7",AutoSize=true,ForeColor=Accent,Font=new Font("Segoe UI",13,FontStyle.Bold),Margin=new Padding(0,12,0,4)});
-        root.Controls.Add(RowCards(("За час · PRL / €",hour),("За сутки · PRL / €",day),("За 7 дней · PRL / €",week),("За 30 дней · PRL / €",month)));
-        root.Controls.Add(RowCards(("Курс PRL · €",priceView),("Электричество / сутки · €",cost),("Чистыми / сутки · €",net)));
-        root.Controls.Add(marketStatus);
-        var inputs=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};
-        foreach(var pair in new[]{("Цена вручную (0 = авто)",price),("Тариф €/кВт·ч (ввод)",tariff),("Весь ПК, Вт (ввод)",pcWatts)}){
+        fields.Controls.Add(Note("Получатель PRL"),0,0);fields.Controls.Add(wallet,1,0);var wlink=Link("Кошелёк",Program.WalletPage);StyleButton(wlink);fields.Controls.Add(wlink,2,0);
+        fields.Controls.Add(Note("Имя воркера"),0,1);fields.Controls.Add(worker,1,1);
+        fields.Controls.Add(Note("Ядро"),0,2);fields.Controls.Add(exe,1,2);StyleButton(choose);fields.Controls.Add(choose,2,2);
+        Row(settings,fields,142);
+        Row(settings,Tools(download,exportButton,importButton),88);
+        Row(settings,Tools(Link("Веб-панель",Program.Panel),Link("Пул",Program.PoolPage)),49);
+        Row(settings,Heading("РАСХОДЫ И КУРС"),32);
+        var inputs=new FlowLayoutPanel{AutoSize=false,Dock=DockStyle.Fill,WrapContents=true};
+        foreach(var pair in new[]{("Цена вручную (0 = авто)",price),("Тариф €/кВт·ч",tariff),("Весь ПК, Вт",pcWatts)}){
             pair.Item2.BackColor=Surface;pair.Item2.ForeColor=Ink;inputs.Controls.Add(Caption(pair.Item1));inputs.Controls.Add(pair.Item2);
         }
-        root.Controls.Add(inputs);root.Controls.Add(forecastStatus);
-        root.Controls.Add(Caption("Прогноз текущего ПК при непрерывной работе: локальный TH/s × доля сети × награда × комиссии. Не начисления. Курс: Coinbase или CoinGecko. Введите тариф и замер всего ПК для расчёта чистой прибыли."));
-        root.Controls.Add(Caption("Локальная сессия до 60 мин · запуск ≤60°C · стоп ≥75°C или потеря датчика · подтверждение владельца обязательно."));
-        root.Controls.Add(new Label{Text="ЖУРНАЛ  /  LIVE",AutoSize=true,ForeColor=Accent,Font=new Font("Segoe UI",12,FontStyle.Bold),Margin=new Padding(0,12,0,4)});
-        log.BackColor=Surface;log.ForeColor=Ink;log.BorderStyle=BorderStyle.None;log.Dock=DockStyle.Fill;log.MinimumSize=new Size(0,190);log.Height=190;
-        root.Controls.Add(log);
+        Row(settings,inputs,84);
+        Row(settings,Note("Сессия до 60 мин. Запуск ≤60°C, стоп ≥75°C или потеря датчика. ПУСК подтверждает владелец. Частоты и лимиты питания не меняются."),60);
+        var journal=new TabPage("Журнал"){BackColor=Bg};sections.TabPages.Add(journal);
+        log.BackColor=Surface;log.ForeColor=Ink;log.BorderStyle=BorderStyle.None;log.Dock=DockStyle.Fill;journal.Controls.Add(log);
+        sections.SelectedIndex=0;
+    }
+    internal bool LayoutTest(){
+        // No mining, downloads, settings reads or network events in layout-only mode.
+        Show();try{
+            foreach(var size in new[]{new Size(1024,720),new Size(800,600)}){
+                ClientSize=size;PerformLayout();Application.DoEvents();
+                if(sections.TabPages.Count!=6||start.Width<=0||stop.Width<=0||sections.Width<=0||sections.Height<=0)return false;
+                for(int i=0;i<sections.TabPages.Count;i++){sections.SelectedIndex=i;Application.DoEvents();}
+                sections.SelectedIndex=0;Application.DoEvents();
+                if(localRate.Width<=0||localRate.Height<=0||day.Width<=0||day.Height<=0)return false;
+            }
+            return true;
+        }finally{Hide();}
+    }
+    void ReadEfficiency(string output,decimal temp){
+        decimal total=0;var rows=output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+        foreach(var row in rows){if(!decimal.TryParse(row.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var w)||w<=0||w>1000){SetLabel(efficiency,"—");return;}total+=w;}
+        if(rows.Length==0||total<=0||!sessionRate.HasValue||DateTime.UtcNow-localRateAt>TimeSpan.FromMinutes(2)){SetLabel(efficiency,"—");return;}
+        SetLabel(efficiency,(sessionRate.Value/total).ToString("0.000"));
     }
     void ReadMinerLine(string s){
         var rate=DashboardSelfTest.Rate(s);
-        if(rate.HasValue){sessionRate=rate;localRateAt=DateTime.UtcNow;localRate.Text=rate.Value.ToString("0.00")+" TH/s";RenderForecast();}
+        if(rate.HasValue){sessionRate=rate;localRateAt=DateTime.UtcNow;SetLabel(localRate,rate.Value.ToString("0.00")+" TH/s");}
     }
     static decimal? Number(JsonElement e,string key){
         if(e.ValueKind!=JsonValueKind.Object||!e.TryGetProperty(key,out var v))return null;
@@ -198,37 +266,37 @@ internal sealed partial class Manager {
         }catch{if(!IsDisposed&&!Disposing&&address==wallet.Text.Trim().ToLowerInvariant())paid.Text="—";}
     }
     void UpdatePayoutProgress(){
-        payoutBar.Value=0;payout.Text="—";payoutNote.Text="Порог выплаты: —";
-        if(!confirmedBalance.HasValue||!payoutThreshold.HasValue||payoutThreshold.Value<=0)return;
+        if(!confirmedBalance.HasValue||!payoutThreshold.HasValue||payoutThreshold.Value<=0){payoutBar.Value=0;SetLabel(payout,"—");SetLabel(payoutNote,"Порог выплаты: —");return;}
         decimal t=payoutThreshold.Value,b=confirmedBalance.Value;
         payout.Text=Math.Max(0,t-b).ToString("0.########");
         payoutBar.Value=(int)(Math.Clamp(b/t,0,1)*1000);
         payoutNote.Text=b.ToString("0.########")+" / "+t.ToString("0.########")+" PRL подтверждено · "+(Math.Clamp(b/t,0,1)*100).ToString("0.0")+"% до порога. Автовыплаты раз в час после порога."+(maturationSeconds>0&&maturationSeconds<=604800?" Созревание по API ~"+(maturationSeconds.Value/3600).ToString("0.0")+" ч.":"");
     }
     void RenderForecast(){
-        hour.Text=day.Text=week.Text=month.Text=net.Text=cost.Text="—";
         var n=DateTime.UtcNow-marketAt<TimeSpan.FromMinutes(15)?network:null;
         decimal? eur=price.Value>0?price.Value:DateTime.UtcNow-priceAt<TimeSpan.FromMinutes(15)?euroPrice:null;
         priceView.Text=eur.HasValue?eur.Value.ToString("0.0000")+" €":"—";
         RenderFleetEstimate(n,eur);
         marketStatus.Text=(n!=null?"Сеть "+(n.Hashrate/1000000000000000000m).ToString("0.00")+" EH/s · награда "+n.Reward.ToString("0.00")+" PRL · комиссия "+(n.Fee*100).ToString("0.0")+"% · "+marketAt.ToLocalTime().ToString("HH:mm"):"Данные сети недоступны")+
             " | "+(price.Value>0?"Курс вручную":eur.HasValue?priceSource+" · "+priceAt.ToLocalTime().ToString("HH:mm"):"Курс недоступен");
-        if(pcWatts.Value>0&&tariff.Value>0)cost.Text=(pcWatts.Value*24m/1000m*tariff.Value).ToString("0.00")+" €";
+        SetLabel(cost,pcWatts.Value>0&&tariff.Value>0?(pcWatts.Value*24m/1000m*tariff.Value).ToString("0.00")+" €":"—");
         if(miner==null||!sessionRate.HasValue||DateTime.UtcNow-localRateAt>TimeSpan.FromMinutes(2)||n==null){
-            forecastStatus.Text="Прогноз текущего ПК появится после запуска и получения свежего хешрейта/данных сети.";return;
+            ClearLocalForecast();SetLabel(forecastStatus,"Прогноз текущего ПК появится после запуска и получения свежего хешрейта/данных сети.");return;
         }
         decimal? daily=EarningsModel.Daily(sessionRate.Value,n);
-        if(!daily.HasValue){forecastStatus.Text="Нет корректных данных для прогноза.";return;}
+        if(!daily.HasValue){ClearLocalForecast();SetLabel(forecastStatus,"Нет корректных данных для прогноза.");return;}
         decimal r=daily.Value;
         string Show(decimal coins)=>coins.ToString("0.000000")+" PRL"+(eur.HasValue?"\n"+(coins*eur.Value).ToString("0.0000")+" €":"");
-        hour.Text=Show(r/24);day.Text=Show(r);week.Text=Show(r*7);month.Text=Show(r*30);
-        forecastStatus.Text="Расчёт текущего ПК, 24/7, после комиссии пула и 2% SRBMiner. Доход меняется. Фактические начисления указаны выше.";
-        if(r>0&&confirmedBalance.HasValue&&payoutThreshold>0&&payoutThreshold>confirmedBalance)forecastStatus.Text+=" До порога ~"+((payoutThreshold.Value-confirmedBalance.Value)/r).ToString("0.0")+" суток по локальному прогнозу + подтверждение.";
+        SetLabel(hour,Show(r/24));SetLabel(day,Show(r));SetLabel(week,Show(r*7));SetLabel(month,Show(r*30));
+        string forecast="Расчёт текущего ПК, 24/7, после комиссии пула и 2% SRBMiner. Доход меняется. Фактические начисления во вкладке Баланс.";
+        if(r>0&&confirmedBalance.HasValue&&payoutThreshold>0&&payoutThreshold>confirmedBalance)forecast+=" До порога ~"+((payoutThreshold.Value-confirmedBalance.Value)/r).ToString("0.0")+" суток по локальному прогнозу + подтверждение.";
         if(eur.HasValue&&pcWatts.Value>0&&tariff.Value>0){
             decimal gross=r*eur.Value,expense=pcWatts.Value*24m/1000m*tariff.Value,profit=gross-expense;
             net.Text=profit.ToString("0.00")+" €";
             net.ForeColor=profit>=0?Accent:Color.Salmon;
-            forecastStatus.Text+=" Чистыми: "+(profit/24).ToString("0.0000")+" €/ч · "+(profit*7).ToString("0.00")+" €/7 дн · "+(profit*30).ToString("0.00")+" €/30 дн.";
-        }else forecastStatus.Text+=" Для чистой прибыли нужен курс, тариф и мощность всего ПК.";
+            forecast+=" Чистыми: "+(profit/24).ToString("0.0000")+" €/ч · "+(profit*7).ToString("0.00")+" €/7 дн · "+(profit*30).ToString("0.00")+" €/30 дн.";
+        }else {SetLabel(net,"—");forecast+=" Для чистой прибыли нужен курс, тариф и мощность всего ПК.";}
+        SetLabel(forecastStatus,forecast);
     }
+    void ClearLocalForecast(){foreach(var l in new[]{hour,day,week,month,net})SetLabel(l,"—");}
 }

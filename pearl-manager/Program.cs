@@ -10,7 +10,7 @@ using System.Drawing;
 
 internal static class Program
 {
-    internal const string Version = "0.1.6";
+    internal const string Version = "0.1.7";
     internal const string Panel = "https://qubic-hypersearch.hatchable.site";
     internal const string WalletPage = "https://github.com/pearl-research-labs/pearl/releases";
     internal const string MinerPage = "https://github.com/doktor83/SRBMiner-Multi/releases";
@@ -55,7 +55,9 @@ internal static class Program
             if(!DashboardSelfTest.Run()||!EarningsModel.SelfTest()||!FleetModel.SelfTest()||!MarketModel.SelfTest())return 6;
             return 0;
         }
-        ApplicationConfiguration.Initialize();Application.Run(new Manager());return 0;
+        ApplicationConfiguration.Initialize();
+        if(args.Length==1&&args[0]=="--layout-test") { using var f=new Manager(true);return f.LayoutTest()?0:7; }
+        Application.Run(new Manager());return 0;
     }
 }
 internal sealed partial class Manager : Form {
@@ -78,8 +80,9 @@ internal sealed partial class Manager : Form {
     Process? miner;
     bool checking;
     DateTime deadline;
-    public Manager() {
+    public Manager(bool layoutOnly=false) {
         BuildDashboard();
+        if(layoutOnly)return;
         updateButton.Click+=async(_,_)=>await UpdateProgram();
         exportButton.Click+=(_,_)=>ExportWallet();
         importButton.Click+=async(_,_)=>await ImportWallet();
@@ -237,7 +240,7 @@ internal sealed partial class Manager : Form {
             if(IsDisposed||miner!=current)return;
             if(temp>=75){StopMining("Температура достигла "+temp+"°C.");return;}
             state.Text="Майнинг · GPU "+temp+"°C";gpuTemp.Text=temp.ToString("0.0")+" °C";elapsed.Text=(DateTime.UtcNow-sessionStart).ToString(@"hh\:mm\:ss");RenderForecast();
-            try{var pwr=await QueryGpu("power.draw");if(miner==current&&!IsDisposed)power.Text=string.Join(" + ",pwr.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))+" W";}catch{power.Text="—";}
+            try{var pwr=await QueryGpu("power.draw");if(miner==current&&!IsDisposed){power.Text=string.Join(" + ",pwr.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))+" W";ReadEfficiency(pwr,temp);}}catch{power.Text="—";efficiency.Text="—";}
         }catch{if(miner==current)StopMining("Потерян контроль температуры.");}
         finally{checking=false;if(!IsDisposed&&miner==null)start.Enabled=true;}
     }
@@ -248,6 +251,6 @@ internal sealed partial class Manager : Form {
             catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;localRateAt=DateTime.MinValue;RenderForecast();wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=importButton.Enabled=updateButton.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
+        state.Text="Остановлен";localRate.Text="—";gpuTemp.Text="—";power.Text="—";sessionRate=null;localRateAt=DateTime.MinValue;efficiency.Text="—";RenderForecast();wallet.Enabled=worker.Enabled=choose.Enabled=download.Enabled=importButton.Enabled=updateButton.Enabled=true;stop.Enabled=false;start.Enabled=!checking;Add(reason);return true;
     }
 }

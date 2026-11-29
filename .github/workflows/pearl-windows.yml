@@ -24,6 +24,11 @@ jobs:
         run: |
           $p = Start-Process publish/PearlMiningManager.exe -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Self-test failed' }
+      - name: Validate layout without mining or network
+        shell: pwsh
+        run: |
+          $p = Start-Process publish/PearlMiningManager.exe -ArgumentList '--layout-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Layout test failed' }
       - name: Build installer
         shell: pwsh
         run: |
@@ -53,8 +58,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'pearl-v0.1.6'
+          $tag = 'pearl-v0.1.7'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Release tag already exists; do not overwrite' }
-          gh release create $tag dist/PearlMiningManager-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Pearl Mining Manager 0.1.6" --notes "Fix rate-limited price and candles with verified Coinbase PEARL-USD market and USD/EUR conversion; distinguish actual pool hash from local+pool forecast; payout progress and timing. No miner kernel or safety setting changes. Unsigned installer; no live GPU test." --latest=false
+          gh release create $tag dist/PearlMiningManager-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "Pearl Mining Manager 0.1.7" --notes "Tabbed buffered dashboard with fixed control bar, stable metric values, no repetitive blank resets, GPU TH/s per watt diagnostic. Local mining engine unchanged. No overclock, auto-start, remote control or security bypass. Unsigned installer; no live GPU test." --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
