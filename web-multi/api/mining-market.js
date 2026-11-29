@@ -5,7 +5,7 @@ const fresh=(t,seconds)=>Number.isFinite(t)&&Date.now()/1000-t>=-60&&Date.now()/
 async function json(url){const r=await fetch(url,{timeout_ms:8000});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 export default async function(req,res){
  const coins={quantus:null,cryptix:null,tenrai:null},errors={};
- const [n,q,m,f]=await Promise.allSettled([json('https://qtcscan.com/explorer-data.json'),json('https://api.coingecko.com/api/v3/simple/price?ids=quantus&vs_currencies=eur&include_last_updated_at=true'),json('https://coin-spectrum.com/api/v1/mining.json'),json('https://coin-spectrum.com/api/v1/global.json')]);
+ const [n,q,m,f,cpayPool,cpayQuote,traiRate,traiQuote]=await Promise.allSettled([json('https://qtcscan.com/explorer-data.json'),json('https://api.coingecko.com/api/v3/simple/price?ids=quantus&vs_currencies=eur&include_last_updated_at=true'),json('https://coin-spectrum.com/api/v1/mining.json'),json('https://coin-spectrum.com/api/v1/global.json'),json('https://s2.cryptix-network.org/api/pools'),json('https://api.coinpaprika.com/v1/tickers/cpay-cryptix-network?quotes=EUR'),json('https://api.tenrai-technologies.org/v1/chain/rates'),json('https://api.tenrai-technologies.org/v1/gateway/price')]);
  if(n.status==='fulfilled'&&q.status==='fulfilled'){
   const d=n.value,w=d.windows?.['1h'],p=q.value.quantus;
   if(d.schema===1&&fresh(d.updated_at,180)&&fresh(p?.last_updated_at,900)&&positive(w?.hashrate)&&positive(w?.avg_block_time)&&positive(d.reward)&&positive(p?.eur)){
@@ -26,6 +26,24 @@ export default async function(req,res){
    }
   }
  }
- for(const id of Object.keys(coins))if(!coins[id])errors[id]='Нет свежего подтверждённого курса и данных сети';
- return res.json({observed:new Date().toISOString(),coins,errors});
+ const status={};
+ if(cpayPool.status==='fulfilled'&&cpayQuote.status==='fulfilled'){
+  const p=cpayPool.value.pools?.find(v=>v.id==='cryptix_group'&&v.coin?.symbol==='CPAY'&&v.networkStats?.networkType==='cryptix-mainnet'),q=cpayQuote.value;
+  const nt=Date.parse(p?.networkStats?.lastNetworkBlockTime)/1000,qt=Date.parse(q.last_updated)/1000,price=q.quotes?.EUR?.price;
+  if(q.id==='cpay-cryptix-network'&&q.symbol==='CPAY'&&fresh(qt,900)&&positive(price)){
+   status.cryptix={priceEur:price,observed:new Date(qt*1000).toISOString(),source:'CoinPaprika',volumeEur:q.quotes.EUR.volume_24h};
+   // Cryptix official dashboard specifies one block per second (86,400/day).
+   if(fresh(nt,300)&&positive(p?.networkStats?.networkHashrate)&&positive(p?.blockReward)){
+    const stamp=Math.min(nt,qt);
+    coins.cryptix={networkHashrate:p.networkStats.networkHashrate,coinsPerDay:p.blockReward*86400,priceEur:price,observed:new Date(stamp*1000).toISOString(),source:'Cryptix legacy pool + CoinPaprika (1 BPS)',maxAgeSeconds:300,volumeEur:q.quotes.EUR.volume_24h};
+   }
+  }
+ }
+ if(traiRate.status==='fulfilled'){
+  const d=traiRate.value,t=d.sampled_at_millis/1000;
+  if(d.api_version===1&&fresh(t,180)&&positive(d.network_hashes_per_second))status.tenrai={networkHashrate:d.network_hashes_per_second,observed:new Date(t*1000).toISOString(),source:'Tenrai API',reason:'Нет подтверждённой рыночной цены TRAI'};
+ }
+ if(traiQuote.status==='fulfilled'&&traiQuote.value?.source===null){status.tenrai={...status.tenrai,reason:'Tenrai API: источник цены отсутствует; 0 не означает бесплатную монету'};coins.tenrai=null}
+ for(const id of Object.keys(coins))if(!coins[id])errors[id]=status[id]?.reason||'Нет свежего подтверждённого курса и данных сети';
+ return res.json({observed:new Date().toISOString(),coins,errors,status});
 }
