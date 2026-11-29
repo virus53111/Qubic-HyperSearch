@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.4";
+    internal const string Version = "0.1.5";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     internal const string DefaultWallet = "qzkGSm6uiaVEKsDoncNdSMk2i1GCHmHAmLSKR2Ubv65k1YUYQ";

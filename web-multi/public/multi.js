@@ -1,0 +1,76 @@
+'use strict';
+// Adapters are fixed reviewed links, never executable code or URLs supplied by a market feed.
+const miners=[
+{id:'quantus-pool',coin:'quantus',ticker:'QTC',name:'Quantus Pool',algo:'QPoW',browser:'https://quantusminer.com/mine.html',native:'https://quantusminer.com/native',note:'Текущий пул HyperSearch. Нативный CUDA-клиент HyperSearch уже существует.',feeNote:'Уточни комиссии пула и клиента.'},
+{id:'minequantus',coin:'quantus',ticker:'QTC',name:'MineQuantus / Quanpool',algo:'QPoW',browser:'https://minequantus.com/',native:'https://www.quantus.com/',note:'Другой браузерный движок и другой пул. Нативный режим — внешний клиент Quantus; совместимость с Quanpool проверяй отдельно.',feeNote:'Есть взнос MineQuantus: проверь процент перед Start.'},
+{id:'cryptix',coin:'cryptix',ticker:'CPAY',name:'Cryptix',algo:'Cryptix PoW',browser:'https://browserminer.cryptix-network.org/',native:'https://www.cryptix-network.org/downloads',note:'CPU / WebGPU; отдельный CPAY-кошелёк и настройка пула.',feeNote:'Проверь выбранный PPLNS / SOLO пул.'},
+{id:'tenrai',coin:'tenrai',ticker:'TRAI',name:'Tenrai',algo:'TenQ',browser:'https://miner.tenrai-technologies.org/',native:'https://docs.tenrai-technologies.org/use/mining/start-mining/',note:'CPU / WebGPU, нативный CUDA / OpenCL. Требуется память для набора данных.',feeNote:'Курс и ликвидность могут быть недоступны.'}
+];
+const $=id=>document.getElementById(id);
+const readStore=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
+const store=(key,data)=>{try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}};
+let profiles=readStore('hypersearch-multi-profiles-v1',{}),prefs=readStore('hypersearch-multi-prefs-v1',{}),market={},busy=false;
+const fmt=(n,d=4)=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:d,minimumFractionDigits:2})+' €':'—';
+const number=(id,min,max)=>{const s=$(id).value.trim(),v=Number(s);return s!==''&&Number.isFinite(v)&&v>=min&&v<=max?v:null};
+const selected=()=>miners.find(m=>m.id===$('selected').value)||miners[0];
+const profileKey=()=>JSON.stringify([$('hardware').value,$('custom').value.trim()]);
+const mode=()=>$('mode').value;
+const measurementKey=(id,m)=>id+':'+m;
+function readMeasurement(){const rate=number('rate',0,1e15),unit=Number($('unit').value);return {rate,unit,hash:rate===null?null:rate*unit,watts:number('watts',0,20000),fee:number('fee',0,100),manual:number('manual',0,1e8),purchase:number('purchase',0,1e8)}}
+function applyMeasurement(m={}){for(const id of ['rate','watts','fee','manual','purchase'])$(id).value=m[id]??'';$('unit').value=String(m.unit||1000000);render()}
+function fresh(q){const age=(Date.now()-Date.parse(q?.observed))/1000;return Number.isFinite(age)&&age>=-60&&age<=(q?.maxAgeSeconds||0)}
+// Per-coin formula, NOT interchangeable hash rates; whole-device watts and user-selected fees.
+function calculate(m,measurement,allowManual=false){
+ const h=number('hours',1,24),tariff=number('tariff',0,10),q=market[m.coin];
+ const cost=h!==null&&tariff!==null&&measurement.watts!==null?measurement.watts*h/1000*tariff:null;
+ let gross=null,source='Недостаточно свежих данных сети/курса или замера';
+ if(allowManual&&measurement.manual!==null&&h!==null){gross=measurement.manual*h/24;source='Ручной сценарий (не текущий рейтинг)'}
+ else if(fresh(q)&&h!==null&&measurement.hash!==null&&measurement.hash>=0&&measurement.hash<=q.networkHashrate){
+ const total=q.networkRevenueEur??q.coinsPerDay*q.priceEur;
+ if(Number.isFinite(total)&&total>0&&q.networkHashrate>0){gross=total*measurement.hash/(q.networkHashrate+measurement.hash)*h/24;source=q.source+' · '+new Date(q.observed).toLocaleString('ru-RU')}
+ }
+ const net=gross!==null&&cost!==null&&measurement.fee!==null?gross*(1-measurement.fee/100)-cost:null;
+ return {gross,cost,net,source};
+}
+function loadMeasurement(){applyMeasurement(profiles[profileKey()]?.[measurementKey(selected().id,mode())]||{});$('permission').checked=false;$('payoutWallet').value='';render()}
+function savePrefs(){return store('hypersearch-multi-prefs-v1',{hardware:$('hardware').value,custom:$('custom').value,tariff:$('tariff').value,hours:$('hours').value,selected:selected().id,mode:mode()})}
+function render(){
+ const m=selected(),x=readMeasurement(),c=calculate(m,x,true);
+ $('gross').textContent=fmt(c.gross);$('cost').textContent=fmt(c.cost);$('net').textContent=fmt(c.net);$('month').textContent=fmt(c.net===null?null:c.net*30,2);
+ $('net').style.color=c.net===null?'':c.net>=0?'#73e8b3':'#ff9baf';
+ $('calculationStatus').textContent=c.source+(c.net===null?' · Для чистого дохода нужны тариф, Вт и комиссии.':'');
+ $('roi').textContent=x.purchase!==null&&x.purchase>0?(c.net>0?'Окупаемость при неизменных условиях: '+Math.ceil(x.purchase/c.net)+' дней.':'Окупаемость не подтверждена.'):'';
+ $('profileHint').textContent=$('hardware').value+' / '+mode()+' · '+m.algo+' · '+m.feeNote;
+ $('launchInfo').textContent=m.name+' · '+m.ticker+' · '+m.note;
+ $('launchBrowser').disabled=!$('permission').checked||!walletOK(m,$('payoutWallet').value.trim());
+ const records=profiles[profileKey()]||{};
+ const ranked=miners.map(v=>{const z=records[measurementKey(v.id,mode())];return {m:v,c:z?calculate(v,z,false):null}}).sort((a,b)=>(b.c?.net??-Infinity)-(a.c?.net??-Infinity));
+ const good=ranked.filter(r=>Number.isFinite(r.c?.net));const best=good[0];
+ $('winner').textContent=best?best.m.name:'—';$('bestProfit').textContent=fmt(best?.c?.net);
+ $('winnerNote').textContent=best?(good.length===1?'Только один вариант с данными':best.c.net>0?'Лучший из '+good.length+' проверяемых':'Даже лучший убыточен'):'Нет сопоставимых данных';
+ const grid=$('minerCards');grid.replaceChildren();
+ for(const r of ranked){const v=r.m,a=document.createElement('article');if(v.id===m.id)a.className='chosen';
+  const chip=document.createElement('div');chip.className='coin';chip.textContent=v.ticker+' / '+v.algo;
+  const h=document.createElement('h3');h.textContent=v.name;
+  const note=document.createElement('p');note.textContent=v.note;
+  const money=document.createElement('p');money.className=Number.isFinite(r.c?.net)?(r.c.net>=0?'good':'muted'):'muted';money.textContent=Number.isFinite(r.c?.net)?'Чистыми: '+fmt(r.c.net)+' / сутки':'Чистая прибыль: неизвестна';
+  const stamp=document.createElement('small');const quote=market[v.coin];stamp.textContent=fresh(quote)?quote.source+' · '+new Date(quote.observed).toLocaleString('ru-RU'):'Нет свежих рыночных данных';
+  const b=document.createElement('button');b.textContent=v.id===m.id?'Выбран':'Выбрать';b.disabled=v.id===m.id;b.onclick=()=>{$('selected').value=v.id;loadMeasurement();savePrefs()};
+  a.append(chip,h,note,money,stamp,document.createElement('br'),b);grid.append(a);
+ }
+}
+function walletOK(m,w){if(m.coin==='quantus')return /^qz[1-9A-HJ-NP-Za-km-z]{35,70}$/.test(w);if(m.coin==='cryptix')return /^cryptix:[a-z0-9]{20,150}$/i.test(w);return /^[a-zA-Z0-9:_-]{16,180}$/.test(w)}
+async function refreshMarket(){if(busy)return;busy=true;$('refreshMarket').disabled=true;$('marketStatus').textContent='Проверяем рынок…';try{const r=await fetch('/api/mining-market',{credentials:'same-origin'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();market=d.coins||{};$('marketStatus').textContent='Обновлено '+new Date(d.observed).toLocaleTimeString('ru-RU')+' · '+Object.values(market).filter(fresh).length+'/3 сетей с данными'}catch{market={};$('marketStatus').textContent='Рыночные API недоступны'}finally{busy=false;$('refreshMarket').disabled=false;render()}}
+for(const m of miners){const o=document.createElement('option');o.value=m.id;o.textContent=m.name+' ('+m.ticker+')';$('selected').append(o)}
+for(const id of ['hardware','custom','tariff','hours','selected','mode'])if(prefs[id]!==undefined)$(id).value=prefs[id];
+if(!$('selected').value)$('selected').value=miners[0].id;
+$('capability').textContent=typeof navigator.gpu!=='undefined'?'WebGPU / CPU':typeof WebAssembly!=='undefined'?'WASM / CPU':'Не определено';$('capDetail').textContent='Потоков по браузеру: '+(navigator.hardwareConcurrency||'—')+' · фактическую совместимость проверяет внешний майнер';
+for(const id of ['hardware','custom','selected','mode'])$(id).addEventListener('change',()=>{loadMeasurement();savePrefs()});
+for(const id of ['tariff','hours','rate','unit','watts','fee','manual','purchase','payoutWallet','permission'])$(id).addEventListener('input',render);
+$('saveProfile').onclick=()=>{$('calculationStatus').textContent=savePrefs()?'Настройки профиля сохранены в браузере.':'Локальное сохранение недоступно.'};
+$('saveMeasurement').onclick=()=>{const x=readMeasurement();if(x.hash===null||x.watts===null||x.fee===null){$('calculationStatus').textContent='Заполни хешрейт, мощность всей системы и комиссии.';return}const k=profileKey();profiles[k]??={};profiles[k][measurementKey(selected().id,mode())]=x;const ok=store('hypersearch-multi-profiles-v1',profiles);savePrefs();render();if(!ok)$('calculationStatus').textContent+=' · Замер хранится только до закрытия страницы.'};
+$('example').onclick=()=>{$('hardware').value='RTX 3060 12 GB';$('custom').value='';$('selected').value='quantus-pool';$('mode').value='native';loadMeasurement();$('rate').value=110.9;$('unit').value='1000000';$('watts').value='';render();$('calculationStatus').textContent='Исторический замер RTX 3060 29.11.2026: 110,9 MH/s, GPU около 100 Вт. Введи потребление всего ПК, тариф и комиссии.'};
+$('refreshMarket').onclick=refreshMarket;
+$('launchBrowser').onclick=()=>{const m=selected(),w=$('payoutWallet').value.trim();if(!$('permission').checked||!walletOK(m,w))return;window.open(m.browser,'_blank','noopener,noreferrer');navigator.clipboard?.writeText(w).then(()=>{$('launchMessage').textContent='Адрес скопирован. Вставь и проверь его в открытом майнере.'}).catch(()=>{$('launchMessage').textContent='Скопируй адрес вручную.'});};
+$('nativeDocs').onclick=()=>window.open(selected().native,'_blank','noopener,noreferrer');
+loadMeasurement();refreshMarket();setInterval(()=>{if(!document.hidden)refreshMarket()},120000);

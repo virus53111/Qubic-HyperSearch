@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Windows.Forms;
 internal sealed partial class Manager
 {
-    static readonly Color Bg=Color.FromArgb(17,24,32), PanelColor=Color.FromArgb(29,40,51), Ink=Color.FromArgb(229,240,244), Muted=Color.FromArgb(156,180,191), Accent=Color.FromArgb(106,230,174);
+    static readonly Color Bg=Color.FromArgb(18,13,28), PanelColor=Color.FromArgb(38,27,54), Ink=Color.FromArgb(229,240,244), Muted=Color.FromArgb(156,180,191), Accent=Color.FromArgb(197,160,255);
     readonly Label[] metrics=Enumerable.Range(0,8).Select(_=>new Label()).ToArray();
     readonly Label estimate=new(){Dock=DockStyle.Fill,ForeColor=Ink,Font=new Font("Segoe UI",11),Padding=new Padding(8)};
     readonly Label source=new(){Dock=DockStyle.Fill,ForeColor=Muted,Padding=new Padding(8)};
@@ -46,7 +46,7 @@ internal sealed partial class Manager
         state.AutoSize=false;state.Dock=DockStyle.Fill;state.ForeColor=Accent;state.TextAlign=ContentAlignment.MiddleLeft;state.Font=new Font("Segoe UI",11,FontStyle.Bold);root.Controls.Add(state,0,2);
         var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,3);
         var overview=Page("Обзор");var earnings=Page("Доходность");var settings=Page("Настройки");var journal=Page("Журнал");
-        var balances=Page("Баланс");tabs.TabPages.AddRange(new[]{overview,balances,earnings,settings,journal});BuildBalance(balances);
+        var balances=Page("Баланс");var multi=Page("Multi Mining");tabs.TabPages.AddRange(new[]{overview,multi,balances,earnings,settings,journal});BuildBalance(balances);BuildMultiMining(multi);
         var main=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3};main.RowStyles.Add(new RowStyle(SizeType.Absolute,210));main.RowStyles.Add(new RowStyle(SizeType.Absolute,48));main.RowStyles.Add(new RowStyle(SizeType.Percent,100));overview.Controls.Add(main);
         var tiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=2};
         for(int i=0;i<4;i++)tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
