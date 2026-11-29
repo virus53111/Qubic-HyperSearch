@@ -1,7 +1,7 @@
 [Setup]
 AppId=HyperSearchQuantus
 AppName=HyperSearch Quantus Mining
-AppVersion=0.1.5
+AppVersion=0.1.6
 DefaultDirName={localappdata}\Programs\HyperSearchQuantus
 DefaultGroupName=HyperSearch Quantus
 PrivilegesRequired=lowest

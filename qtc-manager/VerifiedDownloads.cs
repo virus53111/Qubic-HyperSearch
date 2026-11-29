@@ -71,8 +71,8 @@ internal static class VerifiedDownloads
     internal static bool SelfTest()
     {
         string digest="sha256:"+new string('a',64);
-        string data=JsonSerializer.Serialize(new[]{new{draft=false,tag_name="qtc-v0.1.6",assets=new[]{new{name="HyperSearchQuantus-Setup.exe",browser_download_url="https://github.com/virus53111/Qubic-HyperSearch/releases/download/qtc-v0.1.6/HyperSearchQuantus-Setup.exe",digest,size=12345}}}});
+        string data=JsonSerializer.Serialize(new[]{new{draft=false,tag_name="qtc-v0.1.7",assets=new[]{new{name="HyperSearchQuantus-Setup.exe",browser_download_url="https://github.com/virus53111/Qubic-HyperSearch/releases/download/qtc-v0.1.7/HyperSearchQuantus-Setup.exe",digest,size=12345}}}});
         var r=ParseReleases(data);
-        return r?.Version==new Version(0,1,6)&&r.Size==12345&&r.Hash==new string('a',64)&&ParseReleases(data.Replace("github.com","example.com"))==null;
+        return r?.Version==new Version(0,1,7)&&r.Size==12345&&r.Hash==new string('a',64)&&ParseReleases(data.Replace("github.com","example.com"))==null;
     }
 }

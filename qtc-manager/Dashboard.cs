@@ -112,6 +112,14 @@ internal sealed partial class Manager
     void RenderEstimate()
     {
         if(IsDisposed)return;
+        if(activeCoin=="CPAY"){
+            bool live=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
+            if(!live)SetMetric(0,"—");
+            SetMetric(3,live&&wattsNow>0?(rateNow!.Value/wattsNow!.Value).ToString("0.00"):"—");
+            SetMetric(6,miner!=null?(DateTime.UtcNow-sessionAt).ToString(@"d\.hh\:mm\:ss"):"—");SetMetric(7,"—");
+            estimate.Text="CPAY: расчёт доступен в Multi Mining на сайте. Прогноз QTC к CPAY не применяется. Shares и баланс CPAY проверяйте в официальном пуле.";
+            source.Text="Данные хешрейта CPAY из официального ядра; температура и мощность из nvidia-smi.";return;
+        }
         bool fresh=miner!=null&&rateNow.HasValue&&DateTime.UtcNow-rateAt<TimeSpan.FromSeconds(30);
         if(!fresh)SetMetric(0,"—");
         SetMetric(3,fresh&&wattsNow>0?(rateNow!.Value/wattsNow!.Value).ToString("0.00"):"—");
