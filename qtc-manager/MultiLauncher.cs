@@ -17,7 +17,7 @@ internal sealed partial class Manager
         var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true,BackColor=PanelColor,Padding=new Padding(8)};
         coinChoice.Font=new Font("Segoe UI",12,FontStyle.Bold);coinChoice.BackColor=PanelColor;coinChoice.ForeColor=Ink;
         coinChoice.Items.AddRange(new object[]{"Quantus · QTC","Cryptix · CPAY","Tenrai · TRAI"});
-        panel.Controls.Add(Info("Что майним?"));panel.Controls.Add(coinChoice);panel.Controls.Add(coinHelp);
+        panel.Controls.Add(Info("Что майним?"));panel.Controls.Add(coinChoice);panel.Controls.Add(coinHelp);BuildTraiMode(panel);
         coinChoice.SelectedIndexChanged+=(_,_)=>RefreshCoinControls();coinChoice.SelectedIndex=0;
         return panel;
     }
@@ -25,7 +25,7 @@ internal sealed partial class Manager
     {
         start.Text="ПУСК "+(SelectedCoin==2?"TRAI":SelectedCoin==1?"CPAY":"QTC");
         coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",_=>"TRAI · встроенный WebGPU / WASM"};
-        pool.Text="Статистика "+(SelectedCoin==0?"QTC":SelectedCoin==1?"CPAY":"TRAI");
+        traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin==0?"QTC":SelectedCoin==1?"CPAY":"TRAI");
     }
     bool ValidSelectedAddress(string address)=>SelectedCoin switch{0=>Program.ValidAddress(address),1=>CryptixEngine.ValidAddress(address),_=>Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z")};
     async Task StartSelectedMining()

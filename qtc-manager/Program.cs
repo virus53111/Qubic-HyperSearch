@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.12";
+    internal const string Version = "0.1.13";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -61,14 +61,14 @@ internal static class Program
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
             if(!CryptixEngine.ValidAddress(DefaultCpayWallet))return 6;
-            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest()||!TraiWindow.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest()||!TraiWindow.SelfTest()||!CpuMonitor.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
-        if(args.Length==4&&args[0]=="--trai-window"){
-            if(!TraiWindow.ValidAddress(args[1])||!int.TryParse(args[2],out var pid)||pid<=0||!Guid.TryParseExact(args[3],"N",out _))return 7;
+        if(args.Length==5&&args[0]=="--trai-window"){
+            if(!TraiWindow.ValidAddress(args[1])||!int.TryParse(args[2],out var pid)||pid<=0||!Guid.TryParseExact(args[3],"N",out _)||args[4] is not ("cpu" or "gpu" or "hybrid"))return 7;
             try{using var parent=Process.GetProcessById(pid);if(parent.HasExited||!string.Equals(parent.ProcessName,"HyperSearchQuantus",StringComparison.OrdinalIgnoreCase))return 7;}catch{return 7;}
-            Application.Run(new TraiWindow(args[1],pid,args[3]));return 0;
+            Application.Run(new TraiWindow(args[1],pid,args[3],args[4]));return 0;
         }
         if(args.Length!=0)return 7;
         Application.Run(new Manager());
@@ -163,7 +163,7 @@ internal sealed partial class Manager : Form
         start.Click+=async(_,_)=>await StartSelectedMining();
         stop.Click+=(_,_)=>StopMining("Остановлено пользователем.");
         timer.Tick+=async(_,_)=>await CheckMining();
-        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();_ = RefreshCpayBalance();_ = RefreshCpayMarket();_ = RefreshTraiPayout();await RefreshMarket();}};
+        Shown+=async(_,_)=>{try{ShowGpu(await ReadGpu());}catch(Exception e){Add(e.Message);}if(!IsDisposed){marketTimer.Start();balanceTimer.Start();_ = RefreshBalance();_ = RefreshCpayBalance();_ = RefreshCpayMarket();_ = RefreshTraiPayout();_ = RefreshCpu();await RefreshMarket();}};
         FormClosing+=(_,e)=>{if(busy&&miner==null){e.Cancel=true;return;}if(!StopMining("Закрытие окна.")){e.Cancel=true;return;}marketTimer.Stop();displayTimer.Stop();balanceTimer.Stop();};
         Add("Майнинг не запущен. Перед стартом остановите другие майнеры, включая браузер.");
     }
@@ -248,7 +248,7 @@ internal sealed partial class Manager : Form
         if(p.ExitCode!=0)throw new IOException("Не удалось получить телеметрию.");
         return Program.ParseGpu(output);
     }
-    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=!active&&!busy;RefreshCoinControls();}
+    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=!active&&!busy;RefreshCoinControls();}
     async Task StartMining()
     {
         if(busy||miner!=null)return;
@@ -290,7 +290,8 @@ internal sealed partial class Manager : Form
         try{
             if(current.HasExited){StopMining("Ядро завершилось.");return;}
             var g=await ReadGpu();if(miner!=current||IsDisposed)return;ShowGpu(g);
-            if(!Program.Safe(g,false))StopMining("Защитная остановка: температура, мощность, драйвер или лимит.");
+            if(!Program.Safe(g,false)){StopMining("Защитная остановка: температура, мощность, драйвер или лимит.");return;}
+            if(activeCoin=="TRAI"){var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;if(!CpuMonitor.Safe(cpu,false)||traiWebProfile==null){StopMining("Защитная остановка: CPU ≥85 °C или датчик потерян.");return;}CpuMonitor.Write(traiWebProfile,cpu!.Value,g);}
         }catch{if(miner==current)StopMining("Потерян контроль телеметрии.");}
         finally{busy=false;if(!IsDisposed)SetControls(miner!=null);}
     }

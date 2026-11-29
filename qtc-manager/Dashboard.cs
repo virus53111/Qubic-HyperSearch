@@ -36,7 +36,7 @@ internal sealed partial class Manager
         SuspendLayout();Text="HyperSearch / Quantus Mining "+Program.Version;
         Size=new Size(1040,750);MinimumSize=new Size(780,600);Font=new Font("Segoe UI",10);BackColor=Bg;ForeColor=Ink;
         var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(14)};
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute,42));root.RowStyles.Add(new RowStyle(SizeType.Absolute,76));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute,42));root.RowStyles.Add(new RowStyle(SizeType.Absolute,104));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var heading=new Label{Text="HYPERSEARCH  /  MINING STUDIO  •  "+Program.Version,Font=new Font("Segoe UI",16,FontStyle.Bold),ForeColor=Accent,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         root.Controls.Add(heading,0,0);
         root.Controls.Add(BuildCoinSelector(),0,1);
