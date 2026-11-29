@@ -1,0 +1,19 @@
+name: Overlapped grading recurrence (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/overlap/**
+      - .github/workflows/overlap.yml
+permissions:
+  contents: read
+jobs:
+  compile-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: nvcc -std=c++17 -O3 -arch=sm_86 research/overlap/overlap.cu -o /tmp/overlap
+      - run: /tmp/overlap
