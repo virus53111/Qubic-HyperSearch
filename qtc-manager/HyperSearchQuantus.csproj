@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>HyperSearchQuantus</AssemblyName>
-    <Version>0.1.31</Version>
+    <Version>0.1.32</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="dlr-paced/crypto-connection-miner.exe" LogicalName="HyperSearch.DalerPaced" Condition="Exists('dlr-paced/crypto-connection-miner.exe')" />

@@ -117,3 +117,7 @@ Owner supplied public QU recipient 0x8877FF0784883340B3D126c10fF175BDa947c1DC; p
 
 ### 0.1.31 QU intensity
 Owner reports stable approximately 63 C at 80% QU; prior photo shows 11.77 MH/s, 113.3 W, 62.8 C, 3 accepted and 0 rejected after 88 s. Raise selectable maximum to 90%, default 80%. Above 80% only exact desktop RTX 3060 profile. Existing 78 C thermal stop, driver/power/CPU safeguards and explicit start confirmation unchanged. Offline tests accept 90 and reject 91/29. No 90% hardware test, no guaranteed uninterrupted operation. Other coins and payout address unchanged.
+
+
+### 0.1.32 QUIP / QP (Aglais testnet)
+Official points rules checked 2026-12-01: 0.5 QP per joined qblock + 20 per won; same parent EVM wallet linked to X and follows @quipnetwork via quest.quip.network. Node name includes parent 0x address, <=64 bytes. QP not liquid tokens; AGLS testnet has no value and can reset; conversion rate/allocation unspecified. Stable official Node Manager v0.4.2 (2026-11-20); Docker/WSL2 Windows, CPU/CUDA, full node sync and reachable port check. Setup links official installer/checksums, validates node name, leaves address blank to avoid assuming QU wallet identity. External Docker process not controlled by Windows lifetime job: manual start/stop in official manager; no automatic execution or overnight safety guarantee. No installer bytes/signature or hardware test independently confirmed. Existing protected engines unchanged.

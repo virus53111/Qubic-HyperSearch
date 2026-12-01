@@ -84,8 +84,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.31'
+          $tag = 'qtc-v0.1.32'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt dist/DLR-Smooth-Source.zip --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.31 (experimental)" --notes "QU intensity range 30-90% (above 80% only desktop RTX 3060), default 80%, unchanged 78 C thermal stop and existing telemetry checks. Owner reported 63 C at 80%; 90% hardware stability untested. Other engines unchanged." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt dist/DLR-Smooth-Source.zip --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.32 (experimental)" --notes "Adds QUIP testnet points setup via official external Node Manager v0.4.2, validated parent address/node name, official links and explicit external stop warning. No automatic Docker launch, no fabricated points or QUIP payouts. Existing engines unchanged." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

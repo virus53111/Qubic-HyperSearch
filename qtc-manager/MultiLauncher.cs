@@ -25,22 +25,23 @@ internal sealed partial class Manager
     {
         var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true,BackColor=PanelColor,Padding=new Padding(8)};
         coinChoice.Font=new Font("Segoe UI",12,FontStyle.Bold);coinChoice.BackColor=PanelColor;coinChoice.ForeColor=Ink;
-        coinChoice.Items.AddRange(new object[]{"Quantus · QTC","Cryptix · CPAY","Tenrai · TRAI","Common Foundry · CMFD","Daler · DLR","BOUND · BND","Monzero · XMZ","Quinvium · QU"});
+        coinChoice.Items.AddRange(new object[]{"Quantus · QTC","Cryptix · CPAY","Tenrai · TRAI","Common Foundry · CMFD","Daler · DLR","BOUND · BND","Monzero · XMZ","Quinvium · QU","Quip Network · QP (Testnet)"});
         panel.Controls.Add(Info("Что майним?"));panel.Controls.Add(coinChoice);panel.Controls.Add(coinHelp);BuildTraiMode(panel);
         coinChoice.SelectedIndexChanged+=(_,_)=>{RefreshCoinControls();if(SelectedCoin==4)_=RefreshDalerMarket();};coinChoice.SelectedIndex=0;
         return panel;
     }
     void RefreshCoinControls()
     {
-        start.Text=SelectedCoin==7?"ПУСК QU":SelectedCoin>=5?"НЕ ДОСТУПНО":SelectedCoin==4?"ПУСК DLR":SelectedCoin==3?"НАСТРОЙКА CMFD":"ПУСК "+(SelectedCoin==2?(traiMode.SelectedIndex==2?"TRAI HYBRID":"TRAI"):SelectedCoin==1?"CPAY":"QTC");
-        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · RTX 3060: SMOOTH · нагрузка CUDA 30–75%, без отключения процесса при регулировке · СТОП 82 °C; CPU/HYBRID/SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",7=>"QU · Ethash / Pool · интенсивность 80% по умолчанию, до 90% для RTX 3060, СТОП 78 °C",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
-        traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin switch{0=>"QTC",1=>"CPAY",2=>"TRAI",3=>"CMFD",4=>"DLR",5=>"BOUND",7=>"QU",_=>"XMZ"});start.Enabled=!busy&&miner==null&&!dalerCooling&&(SelectedCoin<5||SelectedCoin==7);browser.Enabled=!busy&&miner==null&&!dalerCooling&&SelectedCoin<4;
+        start.Text=SelectedCoin==8?"НАСТРОЙКА QUIP":SelectedCoin==7?"ПУСК QU":SelectedCoin>=5?"НЕ ДОСТУПНО":SelectedCoin==4?"ПУСК DLR":SelectedCoin==3?"НАСТРОЙКА CMFD":"ПУСК "+(SelectedCoin==2?(traiMode.SelectedIndex==2?"TRAI HYBRID":"TRAI"):SelectedCoin==1?"CPAY":"QTC");
+        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · RTX 3060: SMOOTH · нагрузка CUDA 30–75%, без отключения процесса при регулировке · СТОП 82 °C; CPU/HYBRID/SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",8=>"QUIP · баллы QP / Aglais Testnet · внешний Node Manager, Docker/WSL2; не торговые монеты",7=>"QU · Ethash / Pool · интенсивность 80% по умолчанию, до 90% для RTX 3060, СТОП 78 °C",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
+        traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin switch{0=>"QTC",1=>"CPAY",2=>"TRAI",3=>"CMFD",4=>"DLR",5=>"BOUND",7=>"QU",8=>"QP",_=>"XMZ"});start.Enabled=!busy&&miner==null&&!dalerCooling&&(SelectedCoin<5||SelectedCoin==7||SelectedCoin==8);browser.Enabled=!busy&&miner==null&&!dalerCooling&&SelectedCoin<4;
     }
     bool ValidSelectedAddress(string address)=>SelectedCoin switch{0=>Program.ValidAddress(address),1=>CryptixEngine.ValidAddress(address),4=>DalerEngine.ValidAddress(address),5 or 6=>false,7=>QuinviumEngine.ValidAddress(address),_=>Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z")};
     async Task StartSelectedMining()
     {
         if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}
         if(SelectedCoin==3){using var setup=new CmfdSetup();setup.ShowDialog(this);return;}
+        if(SelectedCoin==8){using var setup=new QuipSetup();setup.ShowDialog(this);return;}
         if(SelectedCoin==7){await StartQu(quWallet.Text.Trim());return;}
         if(SelectedCoin>=5){MessageBox.Show(this,"Запуск заблокирован: кошелёк и защищённый адаптер ещё не проверены.");return;}
         if(SelectedCoin==4){await StartDaler(dlrWallet.Text.Trim());return;}
@@ -62,7 +63,7 @@ internal sealed partial class Manager
     }
     void OpenSelectedPool()
     {
-        Open(SelectedCoin switch{0=>"https://quantusminer.com/network?address="+Uri.EscapeDataString(wallet.Text.Trim()),1=>"https://pool.cryptix-network.org/miner",3=>CmfdSetup.PoolPage,4=>DalerEngine.PoolPage,5=>"https://explorer.bound.sarl/",6=>"https://pool.monzero.org/",7=>"https://explorer.quinvium.com/pools",_=>"https://pool.tenrai-technologies.org/"});
+        Open(SelectedCoin switch{0=>"https://quantusminer.com/network?address="+Uri.EscapeDataString(wallet.Text.Trim()),1=>"https://pool.cryptix-network.org/miner",3=>CmfdSetup.PoolPage,4=>DalerEngine.PoolPage,5=>"https://explorer.bound.sarl/",6=>"https://pool.monzero.org/",7=>"https://explorer.quinvium.com/pools",8=>QuipSetup.PointsPage,_=>"https://pool.tenrai-technologies.org/"});
     }
     void BuildMultiMining(TabPage page)
     {
@@ -80,6 +81,7 @@ internal sealed partial class Manager
         var copy=new Button{Text="Копировать адрес выбранной монеты"};ThemeButton(copy);copy.Click+=(_,_)=>{try{if(SelectedCoin==3){using var setup=new CmfdSetup();setup.ShowDialog(this);return;}if(string.IsNullOrWhiteSpace(SelectedAddress())){MessageBox.Show(this,"Адрес не задан.");return;}Clipboard.SetText(SelectedAddress());MessageBox.Show(this,"Адрес скопирован.");}catch{MessageBox.Show(this,"Скопируй адрес вручную.");}};
         var calc=new Button{Text="Калькулятор доходности"};ThemeButton(calc);calc.Click+=(_,_)=>Open("https://qubic-hypersearch.hatchable.site/multi.html#calculator");
         var cmfd=new Button{Text="CMFD — кошелёк и настройка",AutoSize=true};ThemeButton(cmfd);cmfd.Click+=(_,_)=>{if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}using var setup=new CmfdSetup();setup.ShowDialog(this);};
-        flow.Controls.Add(copy);flow.Controls.Add(calc);flow.Controls.Add(cmfd);page.Controls.Add(flow);
+        var quip=new Button{Text="QUIP — настройка ноды и баллы",AutoSize=true};ThemeButton(quip);quip.Click+=(_,_)=>{if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}using var setup=new QuipSetup();setup.ShowDialog(this);};
+        flow.Controls.Add(copy);flow.Controls.Add(calc);flow.Controls.Add(cmfd);flow.Controls.Add(quip);page.Controls.Add(flow);
     }
 }
