@@ -70,3 +70,6 @@ Common Foundry mainnet live since 2026-10-03; project pool closed 2026-10-06. Of
 
 ## 0.1.19 CMFD receiving address
 User explicitly requested default CMFD public receiving address: `a969bee4fc4c9cfb1383d6bf87a04613298ac587a7ecd3bb85ea539c73d8f0eb`. This is the 64-hex legacy public receiving key shown by the mainnet wallet, not a private key. Prefill in editable CMFD setup on Windows and site, disclose recipient and allow replacement. Earlier no-address note superseded. No automatic mining or change to other wallets; CMFD remains external manual setup, payouts not verified.
+
+## 0.1.20 — TRAI power limit recovery
+On explicit local confirmation, TRAI offers elevated NVIDIA nvidia-smi -pl 110 when the power limit alone blocks start. Re-read GPU telemetry and preserve all safety checks. No automatic mining or clock changes. Real driver/UAC behavior not tested; CI offline only.
