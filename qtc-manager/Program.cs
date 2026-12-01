@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.29";
+    internal const string Version = "0.1.30";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.

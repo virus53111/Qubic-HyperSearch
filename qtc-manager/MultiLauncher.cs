@@ -12,7 +12,7 @@ internal sealed partial class Manager
     readonly TextBox traiWallet=new(){Width=620,MaxLength=180,Text=Program.DefaultTraiWallet,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox dlrWallet=new(){Width=620,MaxLength=128,Text=DalerEngine.DefaultPaymentUri,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox boundWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
-    readonly TextBox quWallet=new(){Width=620,MaxLength=42,BackColor=PanelColor,ForeColor=Ink};
+    readonly TextBox quWallet=new(){Width=620,MaxLength=42,Text="0x8877FF0784883340B3D126c10fF175BDa947c1DC",BackColor=PanelColor,ForeColor=Ink};
     readonly NumericUpDown quIntensity=new(){Minimum=30,Maximum=80,Value=60,Width=80};
     readonly TextBox xmzWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
     readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=170,Value=150,Width=80};

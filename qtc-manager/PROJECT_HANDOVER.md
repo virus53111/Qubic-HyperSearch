@@ -109,3 +109,7 @@ Second 0.1.28 CI run: pinned NVIDIA tools and native CUDA build succeeded; manag
 
 ### 0.1.29 Quinvium QU experimental pool adapter
 Official v2.16.3 Windows CLI ZIP pinned size and SHA256. Official miner source supports --intensity (pacing between batches), --exit-with-parent, HTTPS pool and verifies jobs pay selected contract and miner. QU Mainnet 52401, pool 0xd7B63BCE0E77E0e53D7309e7E64cA4346e0dF5c8, fee 1%, PPLNS 32-block rounds / 16 rounds, claim through explorer; no fixed automatic minimum confirmed. User public 0x wallet not supplied: blank, no mining until valid address and explicit consent. 60% default, 30–80% selectable, no clock or power changes, stop at 78 C, CPU cap 50%, no fallback solo. Runtime checks chain ID, fresh block, pool contract exists, pool chain ID; no live hardware or payout test, price and profit unavailable.
+
+
+### 0.1.30
+Owner supplied public QU recipient 0x8877FF0784883340B3D126c10fF175BDa947c1DC; prefill editable QU wallet, explicit consent still required. 0.1.29 build already in progress, bump to avoid tag collision. Address format validated; ownership not independently verified. No private key stored.
