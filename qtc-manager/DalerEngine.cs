@@ -13,6 +13,10 @@ internal static class DalerEngine
     internal const string ChainId="15d6549cfacd816f835c632b4c67308d1c63e642f4cbf4049368430670705107";
     internal const string Genesis="24b76a52f3825b921373b6c6a41ced2a74de7dbdb34015669c10594996887459";
     internal const string Node="https://node1.ting-node.com/v1";
+    // User's desktop RTX 3060 reference board: 170 W, no overclock or automatic power changes.
+    internal static int MaxGpuLimit(Program.Gpu g)=>string.Equals(g.Name.Trim(),"NVIDIA GeForce RTX 3060",StringComparison.OrdinalIgnoreCase)?170:110;
+    internal static int MaxObservedWatts(Program.Gpu g)=>MaxGpuLimit(g)==170?180:125;
+    internal static bool SafeGpu(Program.Gpu g,bool starting)=>g.Driver>=580&&g.Limit>=60&&g.Limit<=MaxGpuLimit(g)&&g.Watts<=MaxObservedWatts(g)&&(starting?g.Temp<=60:g.Temp<75);
     internal const string Pool="crypto-connection.net:4073";
     internal const string PoolPage="https://crypto-connection.net/coin/daler";
     internal const string Api="https://crypto-connection.net/api/pools";
@@ -69,6 +73,8 @@ internal static class DalerEngine
     }
     internal static bool SelfTest(){
         var v=ParseStats("12.34 MH/s (GPU 0: 12.34 ) | shares sent 9, accepted 8, rejected 1, cpu-invalid 0 | block candidates 0");
+        var reported=Program.ParseGpu("42.2, 15.7, 170.0, 621.00, NVIDIA GeForce RTX 3060");
+        if(!SafeGpu(reported,true)||!SafeGpu(reported with{Watts=170,Temp=74},false)||SafeGpu(reported with{Limit=171},true)||SafeGpu(reported with{Watts=181},false)||SafeGpu(reported with{Temp=75},false)||SafeGpu(reported with{Temp=61},true)||SafeGpu(reported with{Driver=579},true)||SafeGpu(reported with{Name="NVIDIA GeForce RTX 3060 Ti"},true)||SafeGpu(reported with{Limit=59},true))return false;
         return ValidAddress(DefaultWallet)&&NormalizeAddress(DefaultPaymentUri)==DefaultWallet&&Args(DefaultPaymentUri,"worker")[5]==DefaultWallet+".worker"&&!ValidAddress(DefaultPaymentUri.Replace("15d6549c","00000000"))&&!ValidAddress(DefaultPaymentUri+"&amount=1")&&!ValidAddress("ting:pay?to="+DefaultWallet)&&!ValidAddress(new string('x',64))&&Args(DefaultWallet,"worker")[5]==DefaultWallet+".worker"&&v!=null&&v.Rate==12.34m&&v.Accepted==8&&v.Rejected==1&&ParseStats("invalid")==null&&ParsePool("{}")==null;
     }
 }
@@ -77,7 +83,7 @@ internal sealed partial class Manager
     bool dalerCpuRequired,dalerFetching;
     string dalerStage="";
     void DalerStage(string stage){dalerStage=stage;state.Text="DLR: "+stage;Add(state.Text);}
-    static string DalerGpuError(Program.Gpu g)=>$"{g.Name}: драйвер {g.Driver}, температура {g.Temp:0.0} °C, потребление {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт. Требуется драйвер 580+, лимит 60–110 Вт, потребление ≤125 Вт, температура перед стартом ≤60 °C.";
+    static string DalerGpuError(Program.Gpu g)=>$"{g.Name}: драйвер {g.Driver}, температура {g.Temp:0.0} °C, потребление {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт. Требуется драйвер 580+, лимит 60–{DalerEngine.MaxGpuLimit(g)} Вт, потребление ≤{DalerEngine.MaxObservedWatts(g)} Вт, температура перед стартом ≤60 °C.";
     static string DalerError(Exception e)=>e.GetType().Name+": "+e.Message+(e.InnerException is Exception inner?"\n"+inner.GetType().Name+": "+inner.Message:"");
     string? dalerRunFolder;
     DalerEngine.Network? dalerNetwork;
@@ -108,9 +114,9 @@ internal sealed partial class Manager
                 foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает.");}
             DalerStage("Проверка телеметрии GPU");
             var g=await ReadGpu();ShowGpu(g);
-            if(!Program.Safe(g,true)||g.Limit<60)throw new IOException(DalerGpuError(g));
+            if(!DalerEngine.SafeGpu(g,true))throw new IOException(DalerGpuError(g));
             DalerStage("Подтверждение пользователя");
-            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS). Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="DLR: отменено пользователем";Add(state.Text);return;}
+            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS).\nТекущий лимит GPU: "+g.Limit+" Вт; изменять его не требуется. Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="DLR: отменено пользователем";Add(state.Text);return;}
             await DalerEngine.VerifyProductionAsync(DalerStage);
             var exe=await PrepareDaler();
             if(IsDisposed)return;
@@ -118,7 +124,7 @@ internal sealed partial class Manager
             var cpu=await CpuMonitor.ReadAsync();dalerCpuRequired=cpu.HasValue;
             if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))throw new IOException("CPU слишком горячий перед запуском.");
             DalerStage("Повторная проверка GPU");
-            g=await ReadGpu();ShowGpu(g);if(!Program.Safe(g,true)||g.Limit<60)throw new IOException(DalerGpuError(g));
+            g=await ReadGpu();ShowGpu(g);if(!DalerEngine.SafeGpu(g,true))throw new IOException(DalerGpuError(g));
             if(IsDisposed)return;
             var psi=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(var arg in args)psi.ArgumentList.Add(arg);
@@ -138,10 +144,11 @@ internal sealed partial class Manager
     async Task ApplyDalerPower(){
         if(busy||miner!=null||IsDisposed)return;
         var target=(int)dlrGpuLimit.Value;
-        if(target<60||target>110)return;
+        if(target<60||target>170)return;
         busy=true;SetControls(false);
         try{
             var old=await ReadGpu();ShowGpu(old);
+            if(target>DalerEngine.MaxGpuLimit(old))throw new IOException("Для этой модели допустим лимит не выше "+DalerEngine.MaxGpuLimit(old)+" Вт.");
             if(old.Limit==target){state.Text="DLR: лимит GPU уже "+target+" Вт";return;}
             if(MessageBox.Show(this,"Установить лимит мощности "+target+" Вт для "+old.Name+"? Текущий: "+old.Limit+" Вт. Майнинг не запускается. Необходимы права и поддержка драйвера.","DLR — лимит GPU",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             using var p=new Process{StartInfo=new ProcessStartInfo(NvidiaSmiPath()){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};

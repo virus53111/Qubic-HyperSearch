@@ -13,7 +13,7 @@ internal sealed partial class Manager
     readonly TextBox dlrWallet=new(){Width=620,MaxLength=128,Text=DalerEngine.DefaultPaymentUri,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox boundWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox xmzWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
-    readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=110,Value=100,Width=80};
+    readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=170,Value=170,Width=80};
     readonly Button dlrApplyPower=new(){Text="Применить лимит GPU (Вт)",AutoSize=true};
     readonly NumericUpDown dlrCpuCap=new(){Minimum=1,Maximum=100,Value=50,Width=80};
     readonly Label dlrDetails=new(){AutoSize=true,ForeColor=Ink,MaximumSize=new Size(650,0),Text="DLR: статистика недоступна"};
@@ -31,7 +31,7 @@ internal sealed partial class Manager
     void RefreshCoinControls()
     {
         start.Text=SelectedCoin>=5?"НЕ ДОСТУПНО":SelectedCoin==4?"ПУСК DLR":SelectedCoin==3?"НАСТРОЙКА CMFD":"ПУСК "+(SelectedCoin==2?(traiMode.SelectedIndex==2?"TRAI HYBRID":"TRAI"):SelectedCoin==1?"CPAY":"QTC");
-        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · CPU, HYBRID и SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
+        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · RTX 3060: штатные 170 Вт, без ручной настройки; CPU/HYBRID/SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
         traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin switch{0=>"QTC",1=>"CPAY",2=>"TRAI",3=>"CMFD",4=>"DLR",5=>"BOUND",_=>"XMZ"});start.Enabled=!busy&&miner==null&&SelectedCoin<5;browser.Enabled=!busy&&miner==null&&SelectedCoin<4;
     }
     bool ValidSelectedAddress(string address)=>SelectedCoin switch{0=>Program.ValidAddress(address),1=>CryptixEngine.ValidAddress(address),4=>DalerEngine.ValidAddress(address),5 or 6=>false,_=>Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z")};
@@ -68,7 +68,7 @@ internal sealed partial class Manager
         flow.Controls.Add(Info("QTC — адрес в Настройках."));flow.Controls.Add(Info("CPAY — получатель выплат"));flow.Controls.Add(cpayWallet);
         flow.Controls.Add(Info("TRAI — получатель выплат"));flow.Controls.Add(traiWallet);
         flow.Controls.Add(Info("DLR — публичный адрес или ting:pay URI (production 15d6549c)"));flow.Controls.Add(dlrWallet);
-        flow.Controls.Add(Info("DLR — лимит мощности GPU (60–110 Вт, отдельно от запуска)"));flow.Controls.Add(dlrGpuLimit);ThemeButton(dlrApplyPower);dlrApplyPower.Click+=async(_,_)=>await ApplyDalerPower();flow.Controls.Add(dlrApplyPower);
+        flow.Controls.Add(Info("DLR — необязательная настройка GPU (RTX 3060: 60–170 Вт; другие GPU: 60–110 Вт). Если текущий лимит допустим, просто нажми ПУСК DLR."));flow.Controls.Add(dlrGpuLimit);ThemeButton(dlrApplyPower);dlrApplyPower.Click+=async(_,_)=>await ApplyDalerPower();flow.Controls.Add(dlrApplyPower);
         flow.Controls.Add(Info("DLR — максимальная нагрузка CPU процесса, % (без датчика не выше 50%)"));flow.Controls.Add(dlrCpuCap);flow.Controls.Add(dlrDetails);
         flow.Controls.Add(Info("BOUND — публичный адрес (запуск пока заблокирован)"));flow.Controls.Add(boundWallet);
         flow.Controls.Add(Info("XMZ — публичный адрес (запуск пока заблокирован)"));flow.Controls.Add(xmzWallet);

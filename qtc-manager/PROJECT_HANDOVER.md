@@ -85,3 +85,7 @@ User reported that DLR Start appears to do nothing. Actual PC logs not yet avail
 
 ### 0.1.24 DLR recipient URI
 Owner requested the full payment URI as the default. Accept raw 64-hex account or exact ting:pay?to=<account>&net=15d6549c, normalize to the account before passing to miner and querying pool. Reject other networks, missing network, extra parameters. The 0.1.23 diagnostic workflow was already running, so use a separate immutable release tag.
+
+
+### 0.1.25 RTX 3060 DLR power profile
+Owner screenshot of 0.1.24 showed RTX 3060 driver 621, 42.2 C, 15.7 W, configured 170 W; startup guard rejected the stock limit. Owner explicitly requested higher limits and simpler startup. DLR exact desktop NVIDIA GeForce RTX 3060 model only: accept 60–170 W configured and observed <=180 W (10 W monitoring margin, not an applied power limit), start <=60 C, stop >=75 C, CPU caps and fail-closed telemetry unchanged. Other models and QTC/CPAY/TRAI guards unchanged. No elevation or power changes needed at 170 W. Added regression test matching screenshot and failure boundaries. No physical mining test. Source: https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3060-3060ti/ (reference graphics card power 170 W).
