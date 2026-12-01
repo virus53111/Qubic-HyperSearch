@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.28";
+    internal const string Version = "0.1.29";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -61,7 +61,7 @@ internal static class Program
             }
             if(Args(DefaultWallet,"pc-native").Length!=6||Args(DefaultWallet,"pc-native")[2]!=DefaultWallet)return 4;
             if(!CryptixEngine.ValidAddress(DefaultCpayWallet))return 6;
-            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest()||!TraiWindow.SelfTest()||!CpuMonitor.SelfTest()||!CmfdSetup.SelfTest()||!DalerEngine.SelfTest())return 5;
+            if(!VerifiedDownloads.SelfTest()||!ForecastModel.SelfTest()||!PoolBalance.SelfTest()||!CryptixEngine.SelfTest()||!CryptixStats.SelfTest()||!TraiWindow.SelfTest()||!CpuMonitor.SelfTest()||!CmfdSetup.SelfTest()||!DalerEngine.SelfTest()||!QuinviumEngine.SelfTest())return 5;
             return 0;
         }
         ApplicationConfiguration.Initialize();
@@ -185,6 +185,7 @@ internal sealed partial class Manager : Form
         log.AppendText(s+Environment.NewLine);
         log.SelectionStart=log.TextLength;log.ScrollToCaret();
         if(miner==null||activeCoin=="TRAI")return;
+        if(activeCoin=="QU"){var q=QuinviumEngine.Parse(s);if(q!=null)RecordSample(q.Rate.ToString(CultureInfo.InvariantCulture),q.Accepted.ToString(),q.Rejected.ToString(),s);return;}
         if(activeCoin=="DLR"){var v=DalerEngine.ParseStats(s);if(v!=null)RecordDalerStats(v,s);return;}
         if(activeCoin=="CPAY"){var counts=CryptixStats.ParseShares(s);if(counts!=null){cpayShares=counts;SetMetric(4,counts.Accepted.ToString());SetMetric(5,counts.Rejected.ToString());}var cpayRate=CryptixEngine.ParseRate(s);if(cpayRate.HasValue)RecordSample(cpayRate.Value.ToString(CultureInfo.InvariantCulture),cpayShares?.Accepted.ToString()??"—",cpayShares?.Rejected.ToString()??"—",s);return;}
         var rate=Regex.Match(s,@"([0-9]+(?:\.[0-9]+)?)\s+MH/s",RegexOptions.CultureInvariant);
@@ -260,7 +261,7 @@ internal sealed partial class Manager : Form
         if(p.ExitCode!=0)throw new IOException("nvidia-smi код "+p.ExitCode+": "+error.Trim().Substring(0,Math.Min(300,error.Trim().Length)));
         return Program.ParseGpu(output);
     }
-    void SetControls(bool active){active=active||dalerCooling;start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=dlrWallet.Enabled=boundWallet.Enabled=xmzWallet.Enabled=dlrCpuCap.Enabled=dlrGpuLimit.Enabled=dlrApplyPower.Enabled=!active&&!busy;RefreshCoinControls();}
+    void SetControls(bool active){active=active||dalerCooling;start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=dlrWallet.Enabled=boundWallet.Enabled=xmzWallet.Enabled=dlrCpuCap.Enabled=dlrGpuLimit.Enabled=dlrApplyPower.Enabled=quWallet.Enabled=quIntensity.Enabled=!active&&!busy;RefreshCoinControls();}
     async Task StartMining()
     {
         if(busy||miner!=null)return;
@@ -321,7 +322,8 @@ internal sealed partial class Manager : Form
             }
             var measuredAt=DateTimeOffset.UtcNow;
             if(miner!=current||IsDisposed)return;ShowGpu(g);
-            if(!(activeCoin=="DLR"?DalerEngine.SafeGpu(g,false):Program.Safe(g,false))){StopMining($"Защитная остановка GPU: {g.Temp:0.0} °C, {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт, драйвер {g.Driver}.");return;}
+            if(!(activeCoin=="QU"?QuinviumEngine.SafeGpu(g,false):activeCoin=="DLR"?DalerEngine.SafeGpu(g,false):Program.Safe(g,false))){StopMining($"Защитная остановка GPU: {g.Temp:0.0} °C, {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт, драйвер {g.Driver}.");return;}
+            if(activeCoin=="QU"){stage="CPU QU";var cpu=await CpuMonitor.ReadAsync();if(miner!=current||IsDisposed)return;if((quCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))){StopMining("QU: перегрев CPU или потерян датчик.");return;}}
             if(activeCoin=="DLR"){stage="AUTO GPU DLR";if(!await RegulateDaler(g,current))return;if(miner!=current||IsDisposed)return;if(!dalerPaced)UpdateDalerThermal(g);stage="датчик CPU DLR";var cpu=await CpuMonitor.ReadAsync();if(miner!=current||IsDisposed)return;if((dalerCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))){StopMining("DLR: перегрев CPU или потерян датчик.");return;}}
             if(activeCoin=="TRAI"){
                 traiLastGpuAt=measuredAt;stage="датчик CPU";
@@ -346,6 +348,6 @@ internal sealed partial class Manager : Form
             }catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        bool wasDaler=activeCoin=="DLR";activeCoin="QTC";CleanCryptixFolder();CleanTraiProfile();CleanDalerFolder();state.Text=wasDaler?reason:"Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
+        bool wasDaler=activeCoin=="DLR"||activeCoin=="QU";activeCoin="QTC";CleanCryptixFolder();CleanTraiProfile();CleanDalerFolder();CleanQuFolder();state.Text=wasDaler?reason:"Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
     }
 }

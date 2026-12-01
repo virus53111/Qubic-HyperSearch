@@ -112,6 +112,7 @@ internal sealed partial class Manager
     }
     void RenderEstimate()
     {
+        if(activeCoin=="QU"||(miner==null&&SelectedCoin==7)){RenderQuEstimate();return;}
         if(activeCoin=="DLR"||(miner==null&&SelectedCoin>=4)){RenderDalerEstimate();return;}
         if(IsDisposed)return;
         if(activeCoin=="TRAI"){RenderTraiEstimate();return;}

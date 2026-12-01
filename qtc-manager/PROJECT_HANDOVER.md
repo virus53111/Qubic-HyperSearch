@@ -105,3 +105,7 @@ Owner reports repeated 10-second mining cycles on 0.1.27. Upstream Ting has no i
 First 0.1.28 CI run failed installing the NVIDIA network installer (3772776473) before compiling. Replace with exact size/SHA256 pinned official CUDA compiler/runtime/CCCL redistributable ZIPs, no driver install. Release tag not created; retry same version.
 
 Second 0.1.28 CI run: pinned NVIDIA tools and native CUDA build succeeded; managed compiler failed CS4007 (span across await) in embedded binary SHA comparison. Split into byte[] variables before comparison, preserve verification. Retry same unpublished tag.
+
+
+### 0.1.29 Quinvium QU experimental pool adapter
+Official v2.16.3 Windows CLI ZIP pinned size and SHA256. Official miner source supports --intensity (pacing between batches), --exit-with-parent, HTTPS pool and verifies jobs pay selected contract and miner. QU Mainnet 52401, pool 0xd7B63BCE0E77E0e53D7309e7E64cA4346e0dF5c8, fee 1%, PPLNS 32-block rounds / 16 rounds, claim through explorer; no fixed automatic minimum confirmed. User public 0x wallet not supplied: blank, no mining until valid address and explicit consent. 60% default, 30–80% selectable, no clock or power changes, stop at 78 C, CPU cap 50%, no fallback solo. Runtime checks chain ID, fresh block, pool contract exists, pool chain ID; no live hardware or payout test, price and profit unavailable.

@@ -42,6 +42,16 @@ jobs:
           $folder = Join-Path $env:RUNNER_TEMP 'dlr-inspect'
           Expand-Archive -Path $zip -DestinationPath $folder
           if (@(Get-ChildItem $folder -Recurse -File -Filter 'crypto-connection-miner.exe').Count -ne 1) { throw 'DLR executable missing or ambiguous' }
+      - name: Verify QU official archive (download only)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'qu-official.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Lakylife/quinvium/releases/download/v2.16.3/Quinvium-Node-Miner-2.16.3-Windows-x64.zip' -OutFile $zip
+          if ((Get-Item $zip).Length -ne 40489269) { throw 'QU archive length mismatch' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '57a6d9a8287a5ce49dd8fdfa8fc83d67ff46c20421656b2cd8c879607c7674d6') { throw 'QU archive SHA256 mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'qu-inspect'
+          Expand-Archive -Path $zip -DestinationPath $folder
+          if (@(Get-ChildItem $folder -Recurse -File -Filter 'quintium-miner.exe').Count -ne 1) { throw 'QU executable missing or ambiguous' }
       - name: Build installer
         shell: pwsh
         run: |
@@ -74,8 +84,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.28'
+          $tag = 'qtc-v0.1.29'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt dist/DLR-Smooth-Source.zip --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.28 (experimental)" --notes "DLR SMOOTH experimental: source-built Ting CUDA batch pacing for RTX 3060, 30–75% duty, retained thermal safeguards. Source archive supplied under GPL. Hardware stability untested." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt dist/DLR-Smooth-Source.zip --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.29 (experimental)" --notes "Adds experimental Quinvium QU official Ethash pool adapter with 60% default intensity, public 0x wallet, chain checks and pinned archive. DLR SMOOTH retained. Hardware and payouts not tested." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
