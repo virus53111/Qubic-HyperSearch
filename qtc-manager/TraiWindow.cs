@@ -101,16 +101,34 @@ internal sealed partial class Manager
             var selectedMode=traiMode.SelectedIndex switch{1=>"gpu",2=>"hybrid",_=>"cpu"};
             var g=await ReadGpu();ShowGpu(g);var cpu=await RefreshCpu();if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))throw new InvalidOperationException("CPU слишком горячий: старт только при ≤75 °C.");
             traiCpuRequired=cpu.HasValue;
-            if(g.Limit>110 && Program.Safe(g with {Limit=110},true)){
-                if(MessageBox.Show(this,$"Лимит GPU сейчас {g.Limit:0.0} Вт. Установить 110 Вт через NVIDIA? Windows может запросить права администратора. Настройка действует до сброса драйвера или перезагрузки.","Настройка мощности TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            int cpuPercent=cpu.HasValue?100:50;
+            int gpuLimit=(int)Math.Clamp(g.Limit,60m,110m);
+            using(var settings=new Form{Text="TRAI — нагрузка CPU / GPU",Width=440,Height=245,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
+                var layout=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
+                var cpuChoice=new NumericUpDown{Minimum=25,Maximum=cpu.HasValue?100:50,Increment=5,Value=cpuPercent,Width=120};
+                var gpuChoice=new NumericUpDown{Minimum=60,Maximum=110,Increment=5,Value=gpuLimit,Width=120};
+                var ok=new Button{Text="Применить",DialogResult=DialogResult.OK,AutoSize=true};
+                var cancel=new Button{Text="Отмена",DialogResult=DialogResult.Cancel,AutoSize=true};
+                layout.Controls.Add(new Label{Text=cpu.HasValue?"CPU — лимит нагрузки (%)":"CPU — до 50% (нет датчика температуры)",AutoSize=true});
+                layout.Controls.Add(cpuChoice);
+                layout.Controls.Add(new Label{Text="GPU — лимит мощности (Вт), не разгон",AutoSize=true});
+                layout.Controls.Add(gpuChoice);
+                var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(ok);buttons.Controls.Add(cancel);layout.Controls.Add(buttons);
+                settings.Controls.Add(layout);settings.AcceptButton=ok;settings.CancelButton=cancel;
+                if(settings.ShowDialog(this)!=DialogResult.OK)return;
+                cpuPercent=(int)cpuChoice.Value;gpuLimit=(int)gpuChoice.Value;
+            }
+            if(g.Limit!=gpuLimit && Program.Safe(g with {Limit=gpuLimit},true)){
+                if(MessageBox.Show(this,$"Лимит GPU сейчас {g.Limit:0.0} Вт. Установить {gpuLimit} Вт через NVIDIA? Windows может запросить права администратора. Настройка действует до сброса драйвера или перезагрузки.","Настройка мощности TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 var p1=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
                 var p2=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"NVIDIA Corporation","NVSMI","nvidia-smi.exe");
                 var tool=File.Exists(p1)?p1:File.Exists(p2)?p2:throw new IOException("nvidia-smi не найден.");
-                using var adjust=Process.Start(new ProcessStartInfo(tool,"-pl 110"){UseShellExecute=true,Verb="runas"})??throw new IOException("Не удалось запустить настройку NVIDIA.");
+                using var adjust=Process.Start(new ProcessStartInfo(tool,"-pl "+gpuLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)){UseShellExecute=true,Verb="runas"})??throw new IOException("Не удалось запустить настройку NVIDIA.");
                 using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 await adjust.WaitForExitAsync(deadline.Token);
-                if(adjust.ExitCode!=0)throw new IOException("NVIDIA не приняла лимит 110 Вт. Проверь поддержку Power Limit в драйвере.");
+                if(adjust.ExitCode!=0)throw new IOException("NVIDIA не приняла выбранный лимит. Проверь поддержку Power Limit в драйвере.");
                 g=await ReadGpu();ShowGpu(g);
+                if(g.Limit!=gpuLimit)throw new IOException("Выбранный лимит GPU не применён.");
             }
             if(!Program.Safe(g,true))throw new InvalidOperationException($"Старт запрещён. GPU: {g.Temp:0.0} °C (до 60), мощность {g.Watts:0.0} Вт (до 125), лимит {g.Limit:0.0} Вт (до 110), драйвер {g.Driver} (от 580).");
             if(MessageBox.Show(this,"Открыть TRAI в режиме "+selectedMode.ToUpperInvariant()+" (WebGPU/WASM, не нативный CUDA)?\n\nПолучатель: "+address+"\nПроверь адрес внутри майнера перед Start. Закрой другие майнеры. Подтверди разрешение владельца устройства. Электричество оплачивает владелец, доход не гарантирован. Защита NVIDIA активна. Если датчик CPU доступен, стоп при ≥85 °C или его потере. Без датчика CPU: ограничение CPU всего сеанса до 50% ; таймера нет, температура CPU неизвестна. Не оставляй CPU под длительной нагрузкой без проверки охлаждения. Для HYBRID вручную запусти CPU слева, GPU справа; не запускай два GPU-майнера.\nСТОП в HyperSearch закрывает весь этот сеанс.","Подтверждение TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -120,7 +138,8 @@ internal sealed partial class Manager
             var session=Guid.NewGuid().ToString("N");traiWebProfile=Path.Combine(dir,"trai-web-"+session);traiChannel=TraiTelemetryChannel.Create(session);traiChannel.Write(cpu,g,traiCpuRequired,measuredAt);
             var psi=new ProcessStartInfo(executable){UseShellExecute=false};
             foreach(var arg in new[]{"--trai-window",address,Environment.ProcessId.ToString(),session,selectedMode})psi.ArgumentList.Add(arg);
-            activeCoin="TRAI";job=new LifetimeJob();if(!traiCpuRequired)job.LimitCpu(5000);var child=new Process{StartInfo=psi};
+            if(!cpu.HasValue && cpuPercent>50)throw new IOException("Датчик CPU недоступен: выбери не более 50%.");
+            activeCoin="TRAI";job=new LifetimeJob();if(cpuPercent<100)job.LimitCpu((uint)(cpuPercent*100));var child=new Process{StartInfo=psi};
             try{if(!child.Start())throw new IOException("Не удалось открыть встроенный TRAI.");miner=child;job.Add(child);}
             catch{try{if(!child.HasExited)child.Kill(true);}catch{}if(miner==null)child.Dispose();throw;}
             traiLastGpuAt=measuredAt;ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();timer.Start();state.Text="TRAI · "+selectedMode.ToUpperInvariant()+" · запусти майнер внутри";Add("TRAI WebView2: подтверждённый адрес "+address+"; ожидаем ручной Start.");
