@@ -85,7 +85,7 @@ internal sealed partial class Manager
         settings.Controls.Add(cfg);journal.Controls.Add(log);log.Dock=DockStyle.Fill;
         Controls.Add(root);RefreshCoinControls();
         LoadEconomy();foreach(var n in new[]{tariff,pcWatts,manualPrice}){n.BackColor=PanelColor;n.ForeColor=Ink;n.ValueChanged+=(_,_)=>{SaveEconomy();RenderEstimate();};}
-        marketTimer.Tick+=async(_,_)=>{await Task.WhenAll(RefreshMarket(),RefreshCpayMarket());};displayTimer.Tick+=(_,_)=>RenderEstimate();ResumeLayout();
+        marketTimer.Tick+=async(_,_)=>{await Task.WhenAll(RefreshMarket(),RefreshCpayMarket(),RefreshDalerMarket());};displayTimer.Tick+=(_,_)=>RenderEstimate();ResumeLayout();
     }
     record Economy(decimal Tariff,decimal Watts,decimal Price);
     string EconomyFile=>Path.Combine(dir,"economy.json");
@@ -112,6 +112,7 @@ internal sealed partial class Manager
     }
     void RenderEstimate()
     {
+        if(activeCoin=="DLR"||(miner==null&&SelectedCoin>=4)){RenderDalerEstimate();return;}
         if(IsDisposed)return;
         if(activeCoin=="TRAI"){RenderTraiEstimate();return;}
         if(activeCoin=="CPAY"){RenderCpayEstimate();return;}

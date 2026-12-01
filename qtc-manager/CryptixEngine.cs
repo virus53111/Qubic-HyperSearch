@@ -29,7 +29,7 @@ internal static class CryptixEngine
         if(mul<=0||n>1000000m/mul)return null;
         return n*mul;
     }
-    internal static string Extract(Stream stream,string folder)
+    internal static string Extract(Stream stream,string folder,string fileName=FileName)
     {
         var root=Path.GetFullPath(folder)+Path.DirectorySeparatorChar;
         Directory.CreateDirectory(root);
@@ -53,10 +53,10 @@ internal static class CryptixEngine
                 while((read=src.Read(buffer,0,buffer.Length))>0){length+=read;if(length>entry.Length)throw new IOException("Некорректный ZIP.");dst.Write(buffer,0,read);}
                 if(length!=entry.Length)throw new IOException("Неполный ZIP.");
             }
-            if(Path.GetFileName(target).Equals(FileName,StringComparison.OrdinalIgnoreCase))
+            if(Path.GetFileName(target).Equals(fileName,StringComparison.OrdinalIgnoreCase))
             {if(executable!=null)throw new IOException("Несколько исполняемых файлов.");executable=target;}
         }
-        return executable??throw new IOException("Официальный архив не содержит cryptix-miner.exe.");
+        return executable??throw new IOException("Официальный архив не содержит ожидаемый исполняемый файл.");
     }
     internal static bool SelfTest()
     {
