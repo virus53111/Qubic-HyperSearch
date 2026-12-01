@@ -11,12 +11,20 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d
+        with:
+          cuda: '12.9.1'
+          method: 'network'
+          sub-packages: '["nvcc","cudart","visual_studio_integration","cccl"]'
+      - name: Build DLR Smooth from pinned GPL source
+        shell: pwsh
+        run: ./qtc-manager/build-dlr-paced.ps1
       - name: Build portable Windows controller
         run: dotnet publish qtc-manager/HyperSearchQuantus.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
       - name: Offline validation
@@ -61,14 +69,15 @@ jobs:
           path: |
             dist/HyperSearchQuantus-Setup.exe
             dist/SHA256SUMS.txt
+            dist/DLR-Smooth-Source.zip
       - name: Publish separate experimental QTC release
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.27'
+          $tag = 'qtc-v0.1.28'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.27 (experimental)" --notes "DLR RTX 3060 AUTO: initial 150 W, thermal stepdown, visible cooling pause and validated session resume; hard stop 82 C and STOP/close cancel. No automatic elevation or power increase. Hardware stability untested." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt dist/DLR-Smooth-Source.zip --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.28 (experimental)" --notes "DLR SMOOTH experimental: source-built Ting CUDA batch pacing for RTX 3060, 30–75% duty, retained thermal safeguards. Source archive supplied under GPL. Hardware stability untested." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

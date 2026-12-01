@@ -6,8 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>HyperSearchQuantus</AssemblyName>
-    <Version>0.1.27</Version>
+    <Version>0.1.28</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="dlr-paced/crypto-connection-miner.exe" LogicalName="HyperSearch.DalerPaced" Condition="Exists('dlr-paced/crypto-connection-miner.exe')" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
