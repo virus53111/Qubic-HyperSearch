@@ -9,6 +9,7 @@ using System.Windows.Forms;
 internal static class DalerEngine
 {
     internal const string DefaultWallet="94dcf83df30c716d483b4fde6473a1e9dcbcafd1bd6bbf6797302b852df98589";
+    internal const string DefaultPaymentUri="ting:pay?to="+DefaultWallet+"&net=15d6549c";
     internal const string ChainId="15d6549cfacd816f835c632b4c67308d1c63e642f4cbf4049368430670705107";
     internal const string Genesis="24b76a52f3825b921373b6c6a41ced2a74de7dbdb34015669c10594996887459";
     internal const string Node="https://node1.ting-node.com/v1";
@@ -19,10 +20,17 @@ internal static class DalerEngine
     internal const string Hash="90f4de35d66dd5d185c36c80cd5aada9e54bfbdd6069d9a743eb1e70c158fadd";
     internal const long Size=7163258;
     internal const string FileName="crypto-connection-miner.exe";
-    internal static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A[0-9a-fA-F]{64}\z");
+    internal static string? NormalizeAddress(string address){
+        string input=address.Trim();
+        if(Regex.IsMatch(input,@"\A[0-9a-fA-F]{64}\z"))return input.ToLowerInvariant();
+        var match=Regex.Match(input,@"\Ating:pay\?to=(?<wallet>[0-9a-fA-F]{64})&net=15d6549c\z",RegexOptions.CultureInvariant);
+        return match.Success?match.Groups["wallet"].Value.ToLowerInvariant():null;
+    }
+    internal static bool ValidAddress(string address)=>NormalizeAddress(address)!=null;
     internal static string[] Args(string address,string worker){
-        if(!ValidAddress(address)||!Regex.IsMatch(worker,@"\A[a-zA-Z0-9_-]{1,32}\z"))throw new ArgumentException("Нужен 64-символьный публичный адрес Ting и имя воркера.");
-        return new[]{"--algo","ting","--pool",Pool,"--user",address.ToLowerInvariant()+"."+worker,"--pass","x","--gpus","0","--stats","5"};
+        var normalized=NormalizeAddress(address);
+        if(normalized==null||!Regex.IsMatch(worker,@"\A[a-zA-Z0-9_-]{1,32}\z"))throw new ArgumentException("Нужен 64-символьный публичный адрес Ting и имя воркера.");
+        return new[]{"--algo","ting","--pool",Pool,"--user",normalized+"."+worker,"--pass","x","--gpus","0","--stats","5"};
     }
     internal record Stats(decimal Rate,long Accepted,long Rejected);
     internal static Stats? ParseStats(string line){
@@ -61,7 +69,7 @@ internal static class DalerEngine
     }
     internal static bool SelfTest(){
         var v=ParseStats("12.34 MH/s (GPU 0: 12.34 ) | shares sent 9, accepted 8, rejected 1, cpu-invalid 0 | block candidates 0");
-        return ValidAddress(DefaultWallet)&&!ValidAddress("ting:pay?to="+DefaultWallet)&&!ValidAddress(new string('x',64))&&Args(DefaultWallet,"worker")[5]==DefaultWallet+".worker"&&v!=null&&v.Rate==12.34m&&v.Accepted==8&&v.Rejected==1&&ParseStats("invalid")==null&&ParsePool("{}")==null;
+        return ValidAddress(DefaultWallet)&&NormalizeAddress(DefaultPaymentUri)==DefaultWallet&&Args(DefaultPaymentUri,"worker")[5]==DefaultWallet+".worker"&&!ValidAddress(DefaultPaymentUri.Replace("15d6549c","00000000"))&&!ValidAddress(DefaultPaymentUri+"&amount=1")&&!ValidAddress("ting:pay?to="+DefaultWallet)&&!ValidAddress(new string('x',64))&&Args(DefaultWallet,"worker")[5]==DefaultWallet+".worker"&&v!=null&&v.Rate==12.34m&&v.Accepted==8&&v.Rejected==1&&ParseStats("invalid")==null&&ParsePool("{}")==null;
     }
 }
 internal sealed partial class Manager
@@ -95,6 +103,7 @@ internal sealed partial class Manager
         try{
             DalerStage("Проверка адреса и других майнеров");
             var args=DalerEngine.Args(address,"hypersearch");
+            address=DalerEngine.NormalizeAddress(address)!;
             foreach(var name in new[]{Path.GetFileNameWithoutExtension(Program.EngineName),"cryptix-miner","crypto-connection-miner"})
                 foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает.");}
             DalerStage("Проверка телеметрии GPU");
@@ -151,15 +160,15 @@ internal sealed partial class Manager
     }
     async Task RefreshDalerMarket(){
         if(dalerFetching||IsDisposed||(SelectedCoin!=4&&activeCoin!="DLR"))return;
-        dalerFetching=true;var address=dlrWallet.Text.Trim();
+        dalerFetching=true;var input=dlrWallet.Text.Trim();var address=DalerEngine.NormalizeAddress(input);
         try{
             using var http=ForecastModel.NewClient();
             dalerNetwork=DalerEngine.ParsePool(await http.GetStringAsync(DalerEngine.Api));
             string balance="Баланс пула: недоступен";
-            if(DalerEngine.ValidAddress(address)){
+            if(address!=null){
                 try{using var d=JsonDocument.Parse(await http.GetStringAsync(DalerEngine.Api+"/dlr1/miners/"+address.ToLowerInvariant()));var e=d.RootElement;var p=ForecastModel.Read(e,"pendingBalance");var paid=ForecastModel.Read(e,"totalPaid");if(p>=0&&paid>=0)balance=$"Не выплачено: {p:0.########} DLR; выплачено: {paid:0.########} DLR";}catch{}
             }
-            if(!IsDisposed&&address==dlrWallet.Text.Trim())dlrDetails.Text=(dalerNetwork is { } n?$"Сеть: {n.Hashrate/1e9m:0.00} GH/s · сложность {n.Difficulty:0.##} · майнеров {n.Miners} · комиссия {n.Fee}% · минимум {n.Minimum} DLR\n":"Сеть недоступна\n")+balance+"\nБаланс кошелька, история выплат и позиция: в приложении пока недоступны.";
+            if(!IsDisposed&&input==dlrWallet.Text.Trim())dlrDetails.Text=(dalerNetwork is { } n?$"Сеть: {n.Hashrate/1e9m:0.00} GH/s · сложность {n.Difficulty:0.##} · майнеров {n.Miners} · комиссия {n.Fee}% · минимум {n.Minimum} DLR\n":"Сеть недоступна\n")+balance+"\nБаланс кошелька, история выплат и позиция: в приложении пока недоступны.";
         }catch{dalerNetwork=null;if(!IsDisposed)dlrDetails.Text="DLR: данные недоступны";}
         finally{dalerFetching=false;if(!IsDisposed&&SelectedCoin==4)RenderDalerEstimate();}
     }

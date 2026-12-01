@@ -10,7 +10,7 @@ internal sealed partial class Manager
     readonly Label coinHelp=new(){AutoSize=true,ForeColor=Muted,MaximumSize=new Size(650,0)};
     readonly TextBox cpayWallet=new(){Width=620,MaxLength=108,Text=Program.DefaultCpayWallet,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox traiWallet=new(){Width=620,MaxLength=180,Text=Program.DefaultTraiWallet,BackColor=PanelColor,ForeColor=Ink};
-    readonly TextBox dlrWallet=new(){Width=620,MaxLength=64,Text=DalerEngine.DefaultWallet,BackColor=PanelColor,ForeColor=Ink};
+    readonly TextBox dlrWallet=new(){Width=620,MaxLength=128,Text=DalerEngine.DefaultPaymentUri,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox boundWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox xmzWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
     readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=110,Value=100,Width=80};
@@ -67,7 +67,7 @@ internal sealed partial class Manager
         flow.Controls.Add(Info("Выбор монеты и ПУСК — в верхней панели. Здесь только адреса."));
         flow.Controls.Add(Info("QTC — адрес в Настройках."));flow.Controls.Add(Info("CPAY — получатель выплат"));flow.Controls.Add(cpayWallet);
         flow.Controls.Add(Info("TRAI — получатель выплат"));flow.Controls.Add(traiWallet);
-        flow.Controls.Add(Info("DLR — публичный адрес Ting (production 15d6549c)"));flow.Controls.Add(dlrWallet);
+        flow.Controls.Add(Info("DLR — публичный адрес или ting:pay URI (production 15d6549c)"));flow.Controls.Add(dlrWallet);
         flow.Controls.Add(Info("DLR — лимит мощности GPU (60–110 Вт, отдельно от запуска)"));flow.Controls.Add(dlrGpuLimit);ThemeButton(dlrApplyPower);dlrApplyPower.Click+=async(_,_)=>await ApplyDalerPower();flow.Controls.Add(dlrApplyPower);
         flow.Controls.Add(Info("DLR — максимальная нагрузка CPU процесса, % (без датчика не выше 50%)"));flow.Controls.Add(dlrCpuCap);flow.Controls.Add(dlrDetails);
         flow.Controls.Add(Info("BOUND — публичный адрес (запуск пока заблокирован)"));flow.Controls.Add(boundWallet);

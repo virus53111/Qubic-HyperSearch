@@ -67,8 +67,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.23'
+          $tag = 'qtc-v0.1.24'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.23 (experimental)" --notes "DLR startup diagnostics: display failed stage, GPU readings and early exit details. Explicit GPU power-limit control with readback. Safety limits unchanged. Windows CI only; actual cause on user PC not yet confirmed." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.24 (experimental)" --notes "DLR default payment URI and strict production-network normalization; startup diagnostics: display failed stage, GPU readings and early exit details. Explicit GPU power-limit control with readback. Safety limits unchanged. Windows CI only; actual cause on user PC not yet confirmed." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

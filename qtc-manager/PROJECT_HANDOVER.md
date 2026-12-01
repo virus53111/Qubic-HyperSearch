@@ -81,3 +81,7 @@ DLR priority: production Ting chain and genesis pinned; verified canonical block
 
 ### 0.1.23 diagnostic hotfix
 User reported that DLR Start appears to do nothing. Actual PC logs not yet available. The 0.1.22 catch path only logged the error and reset the state. Show stage-specific startup failure with measured GPU/driver values and inner exception, explicit stages and early process exit log tail. Add separately confirmed 60–110 W nvidia-smi power-limit setting with readback; never start mining or elevate automatically. No relaxation of production checks, CPU caps, or GPU protection. CI does not mine.
+
+
+### 0.1.24 DLR recipient URI
+Owner requested the full payment URI as the default. Accept raw 64-hex account or exact ting:pay?to=<account>&net=15d6549c, normalize to the account before passing to miner and querying pool. Reject other networks, missing network, extra parameters. The 0.1.23 diagnostic workflow was already running, so use a separate immutable release tag.
