@@ -17,7 +17,7 @@ internal static class QuinviumEngine
     internal const string FileName="quintium-miner.exe";
     internal static bool ValidAddress(string address)=>Regex.IsMatch(address,@"\A0x[0-9a-fA-F]{40}\z")&&!address[2..].All(c=>c=='0');
     internal static string[] Args(string address,int intensity){
-        if(!ValidAddress(address)||intensity<30||intensity>80)throw new ArgumentException("QU: требуется публичный 0x-адрес и интенсивность 30–80%.");
+        if(!ValidAddress(address)||intensity<30||intensity>90)throw new ArgumentException("QU: требуется публичный 0x-адрес и интенсивность 30–90%.");
         return new[]{"--address",address,"--node",Pool,"--pool",Contract,"--worker","hypersearch","--device","0","--intensity",intensity.ToString(CultureInfo.InvariantCulture),"--exit-with-parent"};
     }
     internal static bool SafeGpu(Program.Gpu g,bool start)=>DalerEngine.SafeGpu(g,start)&&(start||g.Temp<78);
@@ -47,10 +47,11 @@ internal static class QuinviumEngine
         var poolChain=await Call(h,Pool,"eth_chainId",Array.Empty<object>());
         if(poolChain.GetString()?.ToLowerInvariant()!="0xccb1")throw new IOException("QU: сервер пула не mainnet.");
     }
+    static bool RejectIntensity(string address,int intensity){try{Args(address,intensity);return false;}catch(ArgumentException){return true;}}
     internal static bool SelfTest(){
         var address="0x"+new string('a',40);
         var s=Parse("Hashrate 32.50 MH/s, blocks found 0, stale 0, rejected 1, shares 12");
-        return ValidAddress(address)&&!ValidAddress("0x"+new string('0',40))&&!ValidAddress("0x123")&&Args(address,60).Contains(Contract)&&s!=null&&s.Rate==32.5m&&s.Accepted==12&&s.Rejected==1&&Parse("bad")==null;
+        return ValidAddress(address)&&!ValidAddress("0x"+new string('0',40))&&!ValidAddress("0x123")&&Args(address,60).Contains(Contract)&&Args(address,90).Contains("90")&&RejectIntensity(address,91)&&RejectIntensity(address,29)&&s!=null&&s.Rate==32.5m&&s.Accepted==12&&s.Rejected==1&&Parse("bad")==null;
     }
 }
 internal sealed partial class Manager
@@ -81,6 +82,7 @@ internal sealed partial class Manager
             CheckDalerOtherMiners();
             foreach(var name in new[]{"quintium-miner","quinvium"}){var processes=Process.GetProcessesByName(name);try{if(processes.Length>0)throw new IOException("Закрой другой QU майнер.");}finally{foreach(var p in processes)p.Dispose();}}
             var g=await ReadGpu();ShowGpu(g);
+            if(intensity>80&&DalerEngine.MaxGpuLimit(g)!=170)throw new IOException("QU: профиль 81–90% пока разрешён только для настольной RTX 3060.");
             if(!QuinviumEngine.SafeGpu(g,true))throw new IOException("QU: GPU не готов к безопасному старту. "+DalerGpuError(g));
             if(MessageBox.Show(this,"QU Mainnet 52401 / Ethash\nПолучатель: "+address+"\nПул: "+QuinviumEngine.Pool+"\nИнтенсивность: "+intensity+"%. Загрузить проверенный официальный майнер и начать локальную добычу? Закрой другие майнеры. Доход не гарантирован.","QU — подтверждение",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="QU: отменено";return;}
             state.Text="QU: проверка mainnet и пула";await QuinviumEngine.Verify();

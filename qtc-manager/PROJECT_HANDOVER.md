@@ -113,3 +113,7 @@ Official v2.16.3 Windows CLI ZIP pinned size and SHA256. Official miner source s
 
 ### 0.1.30
 Owner supplied public QU recipient 0x8877FF0784883340B3D126c10fF175BDa947c1DC; prefill editable QU wallet, explicit consent still required. 0.1.29 build already in progress, bump to avoid tag collision. Address format validated; ownership not independently verified. No private key stored.
+
+
+### 0.1.31 QU intensity
+Owner reports stable approximately 63 C at 80% QU; prior photo shows 11.77 MH/s, 113.3 W, 62.8 C, 3 accepted and 0 rejected after 88 s. Raise selectable maximum to 90%, default 80%. Above 80% only exact desktop RTX 3060 profile. Existing 78 C thermal stop, driver/power/CPU safeguards and explicit start confirmation unchanged. Offline tests accept 90 and reject 91/29. No 90% hardware test, no guaranteed uninterrupted operation. Other coins and payout address unchanged.
