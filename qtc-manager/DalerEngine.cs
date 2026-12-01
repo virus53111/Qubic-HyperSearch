@@ -246,7 +246,9 @@ internal sealed partial class Manager
             using var memory=new MemoryStream();await resource.CopyToAsync(memory);byte[] bytes=memory.ToArray();
             if(bytes.Length<100000||bytes.Length>100_000_000)throw new IOException("DLR Smooth: неверный размер ядра.");
             await File.WriteAllBytesAsync(target,bytes);await using var check=File.OpenRead(target);
-            if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes),await SHA256.HashDataAsync(check)))throw new IOException("DLR Smooth: проверка SHA-256 не пройдена.");
+            byte[] expectedHash=SHA256.HashData(bytes);
+            byte[] actualHash=await SHA256.HashDataAsync(check);
+            if(!CryptographicOperations.FixedTimeEquals(expectedHash,actualHash))throw new IOException("DLR Smooth: проверка SHA-256 не пройдена.");
             WriteDalerDuty();return target;
         }
         string cache=Path.Combine(dir,"daler-v0.10.1");Directory.CreateDirectory(cache);string archive=Path.Combine(cache,"official.zip");
