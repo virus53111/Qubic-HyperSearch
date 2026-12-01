@@ -77,3 +77,7 @@ On explicit local confirmation, TRAI offers elevated NVIDIA nvidia-smi -pl 110 w
 
 ### 0.1.22 candidate — 2026-12-01
 DLR priority: production Ting chain and genesis pinned; verified canonical block 68002 and successful pool payout transaction eefb5b2b971b632b78c90e09e0b6501791472dd81d7b623e97368e11d2a18b61 (height 67996), not the owner's wallet. Pool dlr1 PPLNS 1%, 100 DLR minimum, port 4073. CUDA archive upstream release v0.10.2 (Windows binary v0.10.1), size 7163258, SHA-256 90f4de35d66dd5d185c36c80cd5aada9e54bfbdd6069d9a743eb1e70c158fadd. Explicit consent, production preflight, pinned archive, process job, GPU and CPU checks. No DLR CPU/HYBRID/SOLO support in this adapter. BOUND and XMZ selectors and blank wallets; no launch. No confirmed exchange price. Physical mining, CI and release must be separately verified; no claim of successful installation or payout to owner. Existing CMFD external setup unchanged.
+
+
+### 0.1.23 diagnostic hotfix
+User reported that DLR Start appears to do nothing. Actual PC logs not yet available. The 0.1.22 catch path only logged the error and reset the state. Show stage-specific startup failure with measured GPU/driver values and inner exception, explicit stages and early process exit log tail. Add separately confirmed 60–110 W nvidia-smi power-limit setting with readback; never start mining or elevate automatically. No relaxation of production checks, CPU caps, or GPU protection. CI does not mine.

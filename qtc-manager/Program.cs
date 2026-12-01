@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.22";
+    internal const string Version = "0.1.23";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -242,11 +242,13 @@ internal sealed partial class Manager : Form
         finally{busy=false;if(!IsDisposed){state.Text="Остановлен";SetControls(false);}}
     }
     void ShowGpu(Program.Gpu g){telemetry.Text=$"{g.Name} | {g.Temp:0.0} °C | {g.Watts:0.0} W | лимит {g.Limit:0} W | драйвер {g.Driver}";RecordGpu(g);}
-    static async Task<Program.Gpu> ReadGpu()
-    {
+    static string NvidiaSmiPath(){
         var p1=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
         var p2=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"NVIDIA Corporation","NVSMI","nvidia-smi.exe");
-        string tool=File.Exists(p1)?p1:File.Exists(p2)?p2:throw new InvalidOperationException("nvidia-smi не найден. Проверьте драйвер NVIDIA.");
+        return File.Exists(p1)?p1:File.Exists(p2)?p2:throw new InvalidOperationException("nvidia-smi не найден. Проверьте драйвер NVIDIA.");
+    }
+    static async Task<Program.Gpu> ReadGpu(){
+        string tool=NvidiaSmiPath();
         using var p=new Process{StartInfo=new ProcessStartInfo(tool){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};
         p.StartInfo.ArgumentList.Add("--query-gpu=temperature.gpu,power.draw,power.limit,driver_version,name");
         p.StartInfo.ArgumentList.Add("--format=csv,noheader,nounits");
@@ -258,7 +260,7 @@ internal sealed partial class Manager : Form
         if(p.ExitCode!=0)throw new IOException("nvidia-smi код "+p.ExitCode+": "+error.Trim().Substring(0,Math.Min(300,error.Trim().Length)));
         return Program.ParseGpu(output);
     }
-    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=dlrWallet.Enabled=boundWallet.Enabled=xmzWallet.Enabled=dlrCpuCap.Enabled=!active&&!busy;RefreshCoinControls();}
+    void SetControls(bool active){start.Enabled=!active&&!busy;stop.Enabled=active;wallet.Enabled=worker.Enabled=choose.Enabled=docs.Enabled=update.Enabled=browser.Enabled=!active&&!busy;coinChoice.Enabled=cpayWallet.Enabled=traiWallet.Enabled=traiMode.Enabled=dlrWallet.Enabled=boundWallet.Enabled=xmzWallet.Enabled=dlrCpuCap.Enabled=dlrGpuLimit.Enabled=dlrApplyPower.Enabled=!active&&!busy;RefreshCoinControls();}
     async Task StartMining()
     {
         if(busy||miner!=null)return;
@@ -302,7 +304,11 @@ internal sealed partial class Manager : Form
             if(current.HasExited){
                 string reason="Ядро завершилось (код "+current.ExitCode+").";
                 if(activeCoin=="TRAI"&&traiChannel!=null){try{reason+=" "+(traiChannel.ExitReason()??"Причина дочернего процесса недоступна.");}catch{}}
-                StopMining(reason);return;
+                bool wasDaler=activeCoin=="DLR";
+                if(wasDaler){var lines=log.Lines;var tail=string.Join("\n",lines.Skip(Math.Max(0,lines.Length-8)));reason="DLR: "+reason+"\n"+tail;}
+                bool stopped=StopMining(reason);
+                if(wasDaler&&!IsDisposed){if(stopped)state.Text="DLR: майнер завершился; см. Журнал";MessageBox.Show(this,reason,"DLR — завершение процесса",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                return;
             }
             stage="nvidia-smi";
             Program.Gpu g;
@@ -338,6 +344,6 @@ internal sealed partial class Manager : Form
             }catch(Exception e){Add("СТОП: "+e.Message);state.Text="Ошибка остановки";timer.Start();return false;}
             miner.Dispose();miner=null;
         }
-        activeCoin="QTC";CleanCryptixFolder();CleanTraiProfile();CleanDalerFolder();state.Text="Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
+        bool wasDaler=activeCoin=="DLR";activeCoin="QTC";CleanCryptixFolder();CleanTraiProfile();CleanDalerFolder();state.Text=wasDaler?reason:"Остановлен";displayTimer.Stop();ClearLive();SetControls(false);Add(reason);return true;
     }
 }

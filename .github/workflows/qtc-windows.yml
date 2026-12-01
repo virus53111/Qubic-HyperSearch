@@ -2,7 +2,7 @@ name: Quantus Windows client
 on:
   workflow_dispatch:
   push:
-    branches: [main, qtc-0.1.22-dlr-review]
+    branches: [main]
     paths:
       - qtc-manager/**
       - .github/workflows/qtc-windows.yml
@@ -26,6 +26,16 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Offline self-test failed' }
           $hash = (Get-FileHash publish/HyperSearchQuantus.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  HyperSearchQuantus.exe" | Set-Content publish/SHA256SUMS.txt -Encoding ascii
+      - name: Verify DLR upstream archive (download only, no execution)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'dlr-official.zip'
+          Invoke-WebRequest -Uri 'https://github.com/gacanga/crypto-connection-miner/releases/download/v0.10.2/CryptoConnectionMiner-v0.10.1-win64-cuda12.zip' -OutFile $zip
+          if ((Get-Item $zip).Length -ne 7163258) { throw 'DLR archive length mismatch' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '90f4de35d66dd5d185c36c80cd5aada9e54bfbdd6069d9a743eb1e70c158fadd') { throw 'DLR archive SHA256 mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'dlr-inspect'
+          Expand-Archive -Path $zip -DestinationPath $folder
+          if (@(Get-ChildItem $folder -Recurse -File -Filter 'crypto-connection-miner.exe').Count -ne 1) { throw 'DLR executable missing or ambiguous' }
       - name: Build installer
         shell: pwsh
         run: |
@@ -57,8 +67,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.22'
+          $tag = 'qtc-v0.1.23'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.22 (experimental)" --notes "DLR CUDA pool adapter with production preflight and pinned SHA-256. BOUND and XMZ setup-only; launch blocked. Existing mining engines retained. Offline CI only; hardware mining not tested." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.23 (experimental)" --notes "DLR startup diagnostics: display failed stage, GPU readings and early exit details. Explicit GPU power-limit control with readback. Safety limits unchanged. Windows CI only; actual cause on user PC not yet confirmed." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

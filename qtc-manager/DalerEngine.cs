@@ -45,15 +45,18 @@ internal static class DalerEngine
         }catch{}
         return null;
     }
-    internal static async Task VerifyProductionAsync(){
+    internal static async Task VerifyProductionAsync(Action<string>? progress=null){
         using var http=ForecastModel.NewClient();
+        progress?.Invoke("Проверка идентификатора Ting production и genesis");
         using var status=JsonDocument.Parse(await http.GetStringAsync(Node+"/status"));
         var s=status.RootElement;
         if(s.GetProperty("network").GetString()!="production"||s.GetProperty("chain_id").GetString()!=ChainId||s.GetProperty("genesis").GetString()!=Genesis)throw new IOException("Ting: идентификатор production/genesis не совпадает.");
         var h=s.GetProperty("height").GetInt64();
+        progress?.Invoke("Проверка свежего блока Ting");
         using var block=JsonDocument.Parse(await http.GetStringAsync(Node+"/blocks/"+h.ToString(CultureInfo.InvariantCulture)));
         var b=block.RootElement;
         if(!b.GetProperty("canonical").GetBoolean()||b.GetProperty("status").GetString()!="valid"||!Fresh(DateTimeOffset.FromUnixTimeSeconds(b.GetProperty("timestamp").GetInt64())))throw new IOException("Ting: не подтверждён свежий production-блок.");
+        progress?.Invoke("Проверка production-пула Crypto Connection");
         if(ParsePool(await http.GetStringAsync(Api))==null)throw new IOException("DLR: данные пула недоступны или не production.");
     }
     internal static bool SelfTest(){
@@ -64,12 +67,18 @@ internal static class DalerEngine
 internal sealed partial class Manager
 {
     bool dalerCpuRequired,dalerFetching;
+    string dalerStage="";
+    void DalerStage(string stage){dalerStage=stage;state.Text="DLR: "+stage;Add(state.Text);}
+    static string DalerGpuError(Program.Gpu g)=>$"{g.Name}: драйвер {g.Driver}, температура {g.Temp:0.0} °C, потребление {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт. Требуется драйвер 580+, лимит 60–110 Вт, потребление ≤125 Вт, температура перед стартом ≤60 °C.";
+    static string DalerError(Exception e)=>e.GetType().Name+": "+e.Message+(e.InnerException is Exception inner?"\n"+inner.GetType().Name+": "+inner.Message:"");
     string? dalerRunFolder;
     DalerEngine.Network? dalerNetwork;
     void CleanDalerFolder(){if(dalerRunFolder is string folder){dalerRunFolder=null;try{Directory.Delete(folder,true);}catch{}}}
     async Task<string> PrepareDaler(){
         string cache=Path.Combine(dir,"daler-v0.10.1");Directory.CreateDirectory(cache);string archive=Path.Combine(cache,"official.zip");
+        DalerStage("Проверка архива майнера");
         if(!File.Exists(archive)){
+            DalerStage("Загрузка официального CUDA-майнера");
             string temp=Path.Combine(cache,Guid.NewGuid().ToString("N")+".tmp");
             try{await VerifiedDownloads.DownloadAsync(DalerEngine.Url,temp,DalerEngine.Hash,20_000_000,DalerEngine.Size,p=>state.Text=p);File.Move(temp,archive,false);}
             finally{try{File.Delete(temp);}catch{}}
@@ -77,38 +86,68 @@ internal sealed partial class Manager
         using var cancel=new CancellationTokenSource(30_000);
         await using var stream=new FileStream(archive,FileMode.Open,FileAccess.Read,FileShare.Read);
         if(stream.Length!=DalerEngine.Size||!Convert.ToHexString(await SHA256.HashDataAsync(stream,cancel.Token)).Equals(DalerEngine.Hash,StringComparison.OrdinalIgnoreCase))throw new IOException("DLR: SHA-256 не совпадает.");
+        DalerStage("SHA-256 совпала; распаковка");
         stream.Position=0;dalerRunFolder=Path.Combine(cache,"run-"+Guid.NewGuid().ToString("N"));return CryptixEngine.Extract(stream,dalerRunFolder,DalerEngine.FileName);
     }
     async Task StartDaler(string address){
         if(busy||miner!=null||IsDisposed)return;
         busy=true;SetControls(false);
         try{
+            DalerStage("Проверка адреса и других майнеров");
             var args=DalerEngine.Args(address,"hypersearch");
             foreach(var name in new[]{Path.GetFileNameWithoutExtension(Program.EngineName),"cryptix-miner","crypto-connection-miner"})
                 foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает.");}
+            DalerStage("Проверка телеметрии GPU");
             var g=await ReadGpu();ShowGpu(g);
-            if(!Program.Safe(g,true)||g.Limit<60)throw new IOException("DLR: нужна NVIDIA GPU с лимитом 60–110 Вт и температурой ≤60 °C.");
-            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS). Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            state.Text="Проверка production DLR и SHA-256…";
-            await DalerEngine.VerifyProductionAsync();
+            if(!Program.Safe(g,true)||g.Limit<60)throw new IOException(DalerGpuError(g));
+            DalerStage("Подтверждение пользователя");
+            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS). Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="DLR: отменено пользователем";Add(state.Text);return;}
+            await DalerEngine.VerifyProductionAsync(DalerStage);
             var exe=await PrepareDaler();
             if(IsDisposed)return;
+            DalerStage("Проверка CPU");
             var cpu=await CpuMonitor.ReadAsync();dalerCpuRequired=cpu.HasValue;
             if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))throw new IOException("CPU слишком горячий перед запуском.");
-            g=await ReadGpu();ShowGpu(g);if(!Program.Safe(g,true)||g.Limit<60)throw new IOException("Условия безопасного старта изменились.");
+            DalerStage("Повторная проверка GPU");
+            g=await ReadGpu();ShowGpu(g);if(!Program.Safe(g,true)||g.Limit<60)throw new IOException(DalerGpuError(g));
             if(IsDisposed)return;
             var psi=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(var arg in args)psi.ArgumentList.Add(arg);
+            DalerStage("Создание защищённого процесса и лимита CPU");
             activeCoin="DLR";job=new LifetimeJob();job.LimitCpu((uint)(dalerCpuRequired?dlrCpuCap.Value:Math.Min(dlrCpuCap.Value,50m))*100);
             var process=new Process{StartInfo=psi};
             process.OutputDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};process.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};
+            DalerStage("Запуск CUDA-майнера");
             try{if(!process.Start())throw new IOException("Не удалось запустить DLR.");miner=process;job.Add(process);}
             catch{try{if(!process.HasExited)process.Kill(true);}catch{}if(miner==null)process.Dispose();throw;}
             ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();
             process.BeginOutputReadLine();process.BeginErrorReadLine();
             state.Text="Майнинг DLR · CUDA / Pool";Add("DLR production и SHA-256 проверены. Получатель: "+address);timer.Start();_=RefreshDalerMarket();
-        }catch(Exception e){if(!IsDisposed){Add("DLR: "+e.Message+". Не отключайте защиту Windows.");StopMining("Запуск DLR отменён.");}}
+        }catch(Exception e){if(!IsDisposed){string error="DLR: "+dalerStage+"\n"+DalerError(e);Add(error);bool stopped=StopMining("Запуск DLR отменён.");if(stopped)state.Text="DLR: ошибка — "+dalerStage;MessageBox.Show(this,error+"\n\nПодробности во вкладке Журнал. Не отключайте защиту Windows.","DLR — запуск не состоялся",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
         finally{busy=false;if(!IsDisposed)SetControls(miner!=null);else CleanDalerFolder();}
+    }
+    async Task ApplyDalerPower(){
+        if(busy||miner!=null||IsDisposed)return;
+        var target=(int)dlrGpuLimit.Value;
+        if(target<60||target>110)return;
+        busy=true;SetControls(false);
+        try{
+            var old=await ReadGpu();ShowGpu(old);
+            if(old.Limit==target){state.Text="DLR: лимит GPU уже "+target+" Вт";return;}
+            if(MessageBox.Show(this,"Установить лимит мощности "+target+" Вт для "+old.Name+"? Текущий: "+old.Limit+" Вт. Майнинг не запускается. Необходимы права и поддержка драйвера.","DLR — лимит GPU",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            using var p=new Process{StartInfo=new ProcessStartInfo(NvidiaSmiPath()){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};
+            foreach(var arg in new[]{"-i","0","-pl",target.ToString(CultureInfo.InvariantCulture)})p.StartInfo.ArgumentList.Add(arg);
+            if(!p.Start())throw new IOException("Не удалось запустить nvidia-smi.");
+            var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+            using var cts=new CancellationTokenSource(5000);
+            try{await p.WaitForExitAsync(cts.Token);}catch{try{p.Kill(true);}catch{}throw;}
+            var output=await stdout;var error=await stderr;
+            if(p.ExitCode!=0)throw new IOException("nvidia-smi: "+output.Trim()+" "+error.Trim()+". Права или изменение лимита не поддерживаются; настройте Power Limit в утилите видеокарты.");
+            var g=await ReadGpu();ShowGpu(g);
+            if(g.Limit!=target)throw new IOException("Лимит не подтверждён датчиком: "+g.Limit+" Вт.");
+            state.Text="DLR: подтверждённый лимит "+g.Limit+" Вт";Add(state.Text);
+        }catch(Exception e){if(!IsDisposed){state.Text="DLR: лимит не изменён или не подтверждён";Add(DalerError(e));MessageBox.Show(this,DalerError(e),"DLR — настройка GPU",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
+        finally{busy=false;if(!IsDisposed)SetControls(miner!=null);}
     }
     async Task RefreshDalerMarket(){
         if(dalerFetching||IsDisposed||(SelectedCoin!=4&&activeCoin!="DLR"))return;
