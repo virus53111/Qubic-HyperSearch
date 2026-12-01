@@ -20,6 +20,9 @@ internal static class DalerEngine
     internal static int StopTemp(Program.Gpu g)=>MaxGpuLimit(g)==170?82:75;
     internal static bool WarmGpu(Program.Gpu g)=>MaxGpuLimit(g)==170&&g.Temp>=78&&g.Temp<StopTemp(g);
     internal static bool SafeGpu(Program.Gpu g,bool starting)=>g.Driver>=580&&g.Limit>=60&&g.Limit<=MaxGpuLimit(g)&&g.Watts<=MaxObservedWatts(g)&&(starting?g.Temp<=StartTemp(g):g.Temp<StopTemp(g));
+    internal static int InitialPower(Program.Gpu g)=>Math.Min(150,(int)Math.Floor(g.Limit));
+    internal static int? LowerPower(Program.Gpu g)=>MaxGpuLimit(g)==170&&g.Temp>=73&&g.Limit>100?Math.Max(100,(int)Math.Floor(g.Limit)-10):null;
+    internal static bool CoolingNeeded(Program.Gpu g,bool controllable)=>MaxGpuLimit(g)==170&&(g.Temp>=79||(!controllable&&g.Temp>=76)||(g.Limit<=100&&g.Temp>=76));
     internal const string Pool="crypto-connection.net:4073";
     internal const string PoolPage="https://crypto-connection.net/coin/daler";
     internal const string Api="https://crypto-connection.net/api/pools";
@@ -78,15 +81,131 @@ internal static class DalerEngine
         var v=ParseStats("12.34 MH/s (GPU 0: 12.34 ) | shares sent 9, accepted 8, rejected 1, cpu-invalid 0 | block candidates 0");
         var reported=Program.ParseGpu("42.2, 15.7, 170.0, 621.00, NVIDIA GeForce RTX 3060");
         if(!SafeGpu(reported,true)||!SafeGpu(reported with{Watts=170,Temp=74},false)||SafeGpu(reported with{Limit=171},true)||SafeGpu(reported with{Watts=181},false)||!SafeGpu(reported with{Temp=75,Watts=164.6m},false)||!SafeGpu(reported with{Temp=81.9m},false)||SafeGpu(reported with{Temp=82},false)||!SafeGpu(reported with{Temp=65},true)||SafeGpu(reported with{Temp=65.1m},true)||WarmGpu(reported with{Temp=77.9m})||!WarmGpu(reported with{Temp=78})||WarmGpu(reported with{Temp=82})||SafeGpu(reported with{Name="NVIDIA GeForce RTX 3060 Ti",Limit=100,Temp=75},false)||SafeGpu(reported with{Driver=579},true)||SafeGpu(reported with{Name="NVIDIA GeForce RTX 3060 Ti"},true)||SafeGpu(reported with{Limit=59},true))return false;
+        var hot=reported with{Temp=82.1m,Watts=168.5m};
+        if(SafeGpu(hot,false)||InitialPower(reported)!=150||InitialPower(reported with{Limit=120})!=120||LowerPower(reported with{Temp=73,Limit=150})!=140||LowerPower(reported with{Temp=72})!=null||LowerPower(reported with{Temp=75,Limit=100})!=null||!CoolingNeeded(reported with{Temp=76},false)||CoolingNeeded(reported with{Temp=76},true)||!CoolingNeeded(reported with{Temp=79},true))return false;
         return ValidAddress(DefaultWallet)&&NormalizeAddress(DefaultPaymentUri)==DefaultWallet&&Args(DefaultPaymentUri,"worker")[5]==DefaultWallet+".worker"&&!ValidAddress(DefaultPaymentUri.Replace("15d6549c","00000000"))&&!ValidAddress(DefaultPaymentUri+"&amount=1")&&!ValidAddress("ting:pay?to="+DefaultWallet)&&!ValidAddress(new string('x',64))&&Args(DefaultWallet,"worker")[5]==DefaultWallet+".worker"&&v!=null&&v.Rate==12.34m&&v.Accepted==8&&v.Rejected==1&&ParseStats("invalid")==null&&ParsePool("{}")==null;
     }
 }
 internal sealed partial class Manager
 {
     bool dalerCpuRequired,dalerFetching,dalerWarmWarning;
+    bool dalerCooling,dalerAdaptive,dalerCanControl;
+    string[]? dalerResumeArgs;
+    DateTime dalerCoolingAt,dalerLastAdjust,dalerStartedAt;
+    int dalerRapidPauses;
+    long dalerAcceptedBase,dalerRejectedBase,dalerAcceptedRun,dalerRejectedRun;
+    void DalerOutput(Process owner,string line){
+        if(IsDisposed||Disposing)return;
+        if(InvokeRequired){try{BeginInvoke((Action)(()=>DalerOutput(owner,line)));}catch{}return;}
+        if(ReferenceEquals(miner,owner))Add(line);
+    }
+    void RecordDalerStats(DalerEngine.Stats v,string line){
+        dalerAcceptedRun=Math.Max(dalerAcceptedRun,v.Accepted);dalerRejectedRun=Math.Max(dalerRejectedRun,v.Rejected);
+        RecordSample(v.Rate.ToString(CultureInfo.InvariantCulture),(dalerAcceptedBase+dalerAcceptedRun).ToString(CultureInfo.InvariantCulture),(dalerRejectedBase+dalerRejectedRun).ToString(CultureInfo.InvariantCulture),line);
+    }
+    static void CheckDalerOtherMiners(){
+        foreach(var name in new[]{Path.GetFileNameWithoutExtension(Program.EngineName),"cryptix-miner","crypto-connection-miner"}){
+            var processes=Process.GetProcessesByName(name);
+            try{if(processes.Length!=0)throw new InvalidOperationException("Другой майнер уже работает.");}
+            finally{foreach(var p in processes)p.Dispose();}
+        }
+    }
+    void LaunchDalerProcess(string exe,string[] args){
+        var psi=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        foreach(var arg in args)psi.ArgumentList.Add(arg);
+        activeCoin="DLR";job=new LifetimeJob();job.LimitCpu((uint)(dalerCpuRequired?dlrCpuCap.Value:Math.Min(dlrCpuCap.Value,50m))*100);
+        var process=new Process{StartInfo=psi};
+        process.OutputDataReceived+=(_,e)=>{if(e.Data!=null)DalerOutput(process,e.Data);};process.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)DalerOutput(process,e.Data);};
+        try{if(!process.Start())throw new IOException("Не удалось запустить DLR.");miner=process;job.Add(process);}
+        catch{try{if(!process.HasExited)process.Kill(true);}catch{}if(miner==null)process.Dispose();throw;}
+        dalerStartedAt=DateTime.UtcNow;dalerWarmWarning=false;dalerAcceptedRun=dalerRejectedRun=0;
+        process.BeginOutputReadLine();process.BeginErrorReadLine();
+    }
+    async Task<Program.Gpu> SetDalerPower(Program.Gpu before,int target){
+        if(target<60||target>DalerEngine.MaxGpuLimit(before))throw new IOException("Недопустимый лимит GPU.");
+        using var p=new Process{StartInfo=new ProcessStartInfo(NvidiaSmiPath()){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};
+        foreach(var arg in new[]{"-i","0","-pl",target.ToString(CultureInfo.InvariantCulture)})p.StartInfo.ArgumentList.Add(arg);
+        if(!p.Start())throw new IOException("Не удалось запустить nvidia-smi.");
+        var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+        using var cts=new CancellationTokenSource(3000);
+        try{await p.WaitForExitAsync(cts.Token);}catch{try{p.Kill(true);}catch{}throw;}
+        var output=await stdout;var error=await stderr;
+        if(p.ExitCode!=0)throw new IOException("nvidia-smi: "+output.Trim()+" "+error.Trim());
+        var g=await ReadGpu();
+        if(g.Name!=before.Name||g.Limit!=target)throw new IOException("Лимит не подтверждён датчиком: "+g.Limit+" Вт.");
+        return g;
+    }
+    async Task<Program.Gpu> TryLowerDalerPower(Program.Gpu g,int target,Process? owner=null){
+        dalerLastAdjust=DateTime.UtcNow;
+        try{
+            var next=await SetDalerPower(g,target);
+            if(IsDisposed||(owner!=null&&miner!=owner))return next;
+            ShowGpu(next);Add("DLR Auto: лимит GPU подтверждён: "+next.Limit+" Вт.");return next;
+        }catch(Exception e){
+            dalerCanControl=false;
+            if(IsDisposed||(owner!=null&&miner!=owner))return g;
+            Add("DLR Auto: драйвер не изменил лимит; включены циклы охлаждения. "+DalerError(e));
+            return await ReadGpu();
+        }
+    }
+    void PauseDalerForCooling(Program.Gpu g){
+        if(miner==null)return;
+        if(DateTime.UtcNow-dalerStartedAt<TimeSpan.FromSeconds(20))dalerRapidPauses++;else dalerRapidPauses=0;
+        if(dalerRapidPauses>=3){StopMining("DLR: три быстрых перегрева подряд. Проверь охлаждение GPU.");return;}
+        try{
+            job?.Dispose();job=null;
+            if(!miner.HasExited){miner.Kill(true);if(!miner.WaitForExit(3000))throw new IOException("Майнер не завершился.");}
+            miner.Dispose();miner=null;
+        }catch(Exception e){StopMining("DLR: ошибка безопасной паузы: "+e.Message);return;}
+        dalerAcceptedBase+=dalerAcceptedRun;dalerRejectedBase+=dalerRejectedRun;
+        dalerCooling=true;dalerCoolingAt=DateTime.UtcNow;ClearLive();SetControls(true);
+        state.Text=$"DLR AUTO · охлаждение {g.Temp:0.0} °C; возобновление ≤60 °C";
+        Add(state.Text);
+    }
+    async Task CheckDalerCooling(){
+        if(busy||!dalerCooling||IsDisposed)return;
+        busy=true;
+        try{
+            var g=await ReadGpu();if(!dalerCooling||IsDisposed)return;ShowGpu(g);
+            if(!DalerEngine.SafeGpu(g,false)){StopMining("DLR: аварийная температура, мощность или телеметрия во время охлаждения.");return;}
+            var cpu=await CpuMonitor.ReadAsync();if(!dalerCooling||IsDisposed)return;
+            if((dalerCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))){StopMining("DLR: перегрев CPU или потерян датчик.");return;}
+            state.Text=$"DLR AUTO · охлаждение {g.Temp:0.0} °C; возобновление ≤60 °C";
+            if(g.Temp>60||DateTime.UtcNow-dalerCoolingAt<TimeSpan.FromSeconds(30))return;
+            if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))return;
+            CheckDalerOtherMiners();
+            await DalerEngine.VerifyProductionAsync();
+            if(!dalerCooling||IsDisposed)return;
+            // Revalidate the pinned archive and extract fresh binaries before every resume.
+            CleanDalerFolder();
+            var exe=await PrepareDaler();
+            if(!dalerCooling||IsDisposed){CleanDalerFolder();return;}
+            cpu=await CpuMonitor.ReadAsync();if(!dalerCooling||IsDisposed){CleanDalerFolder();return;}
+            if((dalerCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))){StopMining("DLR: CPU не готов к безопасному возобновлению.");return;}
+            g=await ReadGpu();if(!dalerCooling||IsDisposed){CleanDalerFolder();return;}ShowGpu(g);
+            if(!DalerEngine.SafeGpu(g,true)||g.Temp>60){StopMining("DLR: условия безопасного возобновления изменились.");return;}
+            CheckDalerOtherMiners();
+            if(dalerResumeArgs==null)throw new IOException("Нет подтверждённого сеанса DLR.");
+            LaunchDalerProcess(exe,dalerResumeArgs);dalerCooling=false;
+            state.Text="Майнинг DLR · AUTO / CUDA";Add("DLR Auto: охлаждение завершено; возобновлён тот же сеанс.");
+            displayTimer.Start();
+        }catch(Exception e){if(dalerCooling||miner!=null)StopMining("DLR: возобновление отменено: "+DalerError(e));}
+        finally{busy=false;if(!IsDisposed)SetControls(miner!=null||dalerCooling);}
+    }
+    async Task<bool> RegulateDaler(Program.Gpu g,Process current){
+        if(!dalerAdaptive)return true;
+        if(dalerCanControl&&DalerEngine.LowerPower(g) is int target&&DateTime.UtcNow-dalerLastAdjust>=TimeSpan.FromSeconds(12)){
+            g=await TryLowerDalerPower(g,target,current);
+            if(miner!=current||IsDisposed)return false;
+            ShowGpu(g);
+            if(!DalerEngine.SafeGpu(g,false)){StopMining("DLR: аварийная остановка при регулировке GPU.");return false;}
+        }
+        if(DalerEngine.CoolingNeeded(g,dalerCanControl)){PauseDalerForCooling(g);return false;}
+        return true;
+    }
     void UpdateDalerThermal(Program.Gpu g){
-        if(DalerEngine.WarmGpu(g)){state.Text=$"DLR · высокая температура {g.Temp:0.0} °C; остановка при {DalerEngine.StopTemp(g)} °C";if(!dalerWarmWarning){dalerWarmWarning=true;Add(state.Text+". Если нагрев продолжается, улучши охлаждение или снизь лимит до 140–150 Вт.");}}
-        else if(g.Temp<76&&dalerWarmWarning){dalerWarmWarning=false;state.Text="Майнинг DLR · CUDA / Pool";Add("DLR: температура снизилась.");}
+        if(DalerEngine.WarmGpu(g)){state.Text=$"DLR · высокая температура {g.Temp:0.0} °C; остановка при {DalerEngine.StopTemp(g)} °C";if(!dalerWarmWarning){dalerWarmWarning=true;Add(state.Text+". AUTO снижает нагрузку или охлаждает карту.");}}
+        else if(g.Temp<76&&dalerWarmWarning){dalerWarmWarning=false;state.Text=dalerAdaptive?"Майнинг DLR · AUTO / CUDA":"Майнинг DLR · CUDA / Pool";Add("DLR: температура снизилась.");}
     }
     string dalerStage="";
     void DalerStage(string stage){dalerStage=stage;state.Text="DLR: "+stage;Add(state.Text);}
@@ -117,13 +236,12 @@ internal sealed partial class Manager
             DalerStage("Проверка адреса и других майнеров");
             var args=DalerEngine.Args(address,"hypersearch");
             address=DalerEngine.NormalizeAddress(address)!;
-            foreach(var name in new[]{Path.GetFileNameWithoutExtension(Program.EngineName),"cryptix-miner","crypto-connection-miner"})
-                foreach(var p in Process.GetProcessesByName(name)){p.Dispose();throw new InvalidOperationException("Другой майнер уже работает.");}
+            CheckDalerOtherMiners();
             DalerStage("Проверка телеметрии GPU");
             var g=await ReadGpu();ShowGpu(g);
             if(!DalerEngine.SafeGpu(g,true))throw new IOException(DalerGpuError(g));
             DalerStage("Подтверждение пользователя");
-            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS).\nТекущий лимит GPU: "+g.Limit+" Вт; изменять его не требуется.\nТемпературная остановка: "+DalerEngine.StopTemp(g)+" °C. Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="DLR: отменено пользователем";Add(state.Text);return;}
+            if(MessageBox.Show(this,"DLR CUDA / Pool (production)\nПолучатель: "+address+"\nПул: "+DalerEngine.Pool+" (Stratum без TLS).\nТекущий лимит GPU: "+g.Limit+" Вт. AUTO для RTX 3060: снижение до 150 Вт (или ниже при нагреве); если драйвер не поддерживает регулировку — пауза и возобновление после охлаждения до 60 °C в этом сеансе. СТОП или закрытие окна отменяет возобновление.\nТемпературная остановка: "+DalerEngine.StopTemp(g)+" °C. Загрузить проверенный архив и начать локальный майнинг? Закрой другие майнеры. Доход не гарантирован.","Подтверждение DLR",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){state.Text="DLR: отменено пользователем";Add(state.Text);return;}
             await DalerEngine.VerifyProductionAsync(DalerStage);
             var exe=await PrepareDaler();
             if(IsDisposed)return;
@@ -133,18 +251,13 @@ internal sealed partial class Manager
             DalerStage("Повторная проверка GPU");
             g=await ReadGpu();ShowGpu(g);if(!DalerEngine.SafeGpu(g,true))throw new IOException(DalerGpuError(g));
             if(IsDisposed)return;
-            var psi=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-            foreach(var arg in args)psi.ArgumentList.Add(arg);
-            DalerStage("Создание защищённого процесса и лимита CPU");
-            activeCoin="DLR";job=new LifetimeJob();job.LimitCpu((uint)(dalerCpuRequired?dlrCpuCap.Value:Math.Min(dlrCpuCap.Value,50m))*100);
-            var process=new Process{StartInfo=psi};
-            process.OutputDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};process.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)Add(e.Data);};
+            dalerAdaptive=DalerEngine.MaxGpuLimit(g)==170;dalerCanControl=dalerAdaptive;dalerCooling=false;dalerRapidPauses=0;dalerLastAdjust=DateTime.MinValue;
+            if(dalerAdaptive&&g.Limit>150){DalerStage("AUTO: начальный лимит 150 Вт");g=await TryLowerDalerPower(g,DalerEngine.InitialPower(g));if(IsDisposed)return;ShowGpu(g);if(!DalerEngine.SafeGpu(g,true))throw new IOException(DalerGpuError(g));}
+            dalerResumeArgs=args;dalerAcceptedBase=dalerRejectedBase=0;
             DalerStage("Запуск CUDA-майнера");
-            try{if(!process.Start())throw new IOException("Не удалось запустить DLR.");miner=process;job.Add(process);}
-            catch{try{if(!process.HasExited)process.Kill(true);}catch{}if(miner==null)process.Dispose();throw;}
-            dalerWarmWarning=false;ResetSessionMetrics();SetMetric(4,"—");SetMetric(5,"—");displayTimer.Start();
-            process.BeginOutputReadLine();process.BeginErrorReadLine();
-            state.Text="Майнинг DLR · CUDA / Pool";Add("DLR production и SHA-256 проверены. Получатель: "+address);timer.Start();_=RefreshDalerMarket();
+            LaunchDalerProcess(exe,args);
+            ResetSessionMetrics();SetMetric(4,"0");SetMetric(5,"0");displayTimer.Start();
+            state.Text=dalerAdaptive?"Майнинг DLR · AUTO / CUDA":"Майнинг DLR · CUDA / Pool";Add("DLR production и SHA-256 проверены. Получатель: "+address);timer.Start();_=RefreshDalerMarket();
         }catch(Exception e){if(!IsDisposed){string error="DLR: "+dalerStage+"\n"+DalerError(e);Add(error);bool stopped=StopMining("Запуск DLR отменён.");if(stopped)state.Text="DLR: ошибка — "+dalerStage;MessageBox.Show(this,error+"\n\nПодробности во вкладке Журнал. Не отключайте защиту Windows.","DLR — запуск не состоялся",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
         finally{busy=false;if(!IsDisposed)SetControls(miner!=null);else CleanDalerFolder();}
     }

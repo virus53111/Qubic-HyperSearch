@@ -13,7 +13,7 @@ internal sealed partial class Manager
     readonly TextBox dlrWallet=new(){Width=620,MaxLength=128,Text=DalerEngine.DefaultPaymentUri,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox boundWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
     readonly TextBox xmzWallet=new(){Width=620,MaxLength=180,BackColor=PanelColor,ForeColor=Ink};
-    readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=170,Value=170,Width=80};
+    readonly NumericUpDown dlrGpuLimit=new(){Minimum=60,Maximum=170,Value=150,Width=80};
     readonly Button dlrApplyPower=new(){Text="Применить лимит GPU (Вт)",AutoSize=true};
     readonly NumericUpDown dlrCpuCap=new(){Minimum=1,Maximum=100,Value=50,Width=80};
     readonly Label dlrDetails=new(){AutoSize=true,ForeColor=Ink,MaximumSize=new Size(650,0),Text="DLR: статистика недоступна"};
@@ -31,13 +31,13 @@ internal sealed partial class Manager
     void RefreshCoinControls()
     {
         start.Text=SelectedCoin>=5?"НЕ ДОСТУПНО":SelectedCoin==4?"ПУСК DLR":SelectedCoin==3?"НАСТРОЙКА CMFD":"ПУСК "+(SelectedCoin==2?(traiMode.SelectedIndex==2?"TRAI HYBRID":"TRAI"):SelectedCoin==1?"CPAY":"QTC");
-        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · RTX 3060: 170 Вт, предупреждение 78 °C, СТОП 82 °C; CPU/HYBRID/SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
-        traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin switch{0=>"QTC",1=>"CPAY",2=>"TRAI",3=>"CMFD",4=>"DLR",5=>"BOUND",_=>"XMZ"});start.Enabled=!busy&&miner==null&&SelectedCoin<5;browser.Enabled=!busy&&miner==null&&SelectedCoin<4;
+        coinHelp.Text=SelectedCoin switch{0=>"QTC · встроенный CUDA",1=>"CPAY · встроенный CUDA",3=>"CMFD · внешний официальный майнер / WSL2",4=>"DLR · CUDA / Pool · RTX 3060: AUTO 150 Вт, охлаждение / возобновление, аварийный СТОП 82 °C; CPU/HYBRID/SOLO пока недоступны",5=>"BOUND · CPU/SOLO — интеграция не завершена",6=>"XMZ · RandomX — интеграция не завершена",_=>"TRAI · "+(traiMode.SelectedIndex switch{2=>"HYBRID (2 панели)",1=>"GPU WebGPU",_=>"CPU WASM"})};
+        traiMode.Visible=SelectedCoin==2;pool.Text="Статистика "+(SelectedCoin switch{0=>"QTC",1=>"CPAY",2=>"TRAI",3=>"CMFD",4=>"DLR",5=>"BOUND",_=>"XMZ"});start.Enabled=!busy&&miner==null&&!dalerCooling&&SelectedCoin<5;browser.Enabled=!busy&&miner==null&&!dalerCooling&&SelectedCoin<4;
     }
     bool ValidSelectedAddress(string address)=>SelectedCoin switch{0=>Program.ValidAddress(address),1=>CryptixEngine.ValidAddress(address),4=>DalerEngine.ValidAddress(address),5 or 6=>false,_=>Regex.IsMatch(address,@"\Atra[i]1[ac-hj-np-z02-9]{20,170}\z")};
     async Task StartSelectedMining()
     {
-        if(busy||miner!=null){MessageBox.Show(this,"Сначала нажми СТОП.");return;}
+        if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}
         if(SelectedCoin==3){using var setup=new CmfdSetup();setup.ShowDialog(this);return;}
         if(SelectedCoin>=5){MessageBox.Show(this,"Запуск заблокирован: кошелёк и защищённый адаптер ещё не проверены.");return;}
         if(SelectedCoin==4){await StartDaler(dlrWallet.Text.Trim());return;}
@@ -48,7 +48,7 @@ internal sealed partial class Manager
     }
     void OpenSelectedBrowser()
     {
-        if(busy||miner!=null){MessageBox.Show(this,"Сначала нажми СТОП.");return;}
+        if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}
         if(SelectedCoin==3){using var setup=new CmfdSetup();setup.ShowDialog(this);return;}
         if(SelectedCoin>=4)return;
         var address=SelectedAddress();
@@ -68,14 +68,14 @@ internal sealed partial class Manager
         flow.Controls.Add(Info("QTC — адрес в Настройках."));flow.Controls.Add(Info("CPAY — получатель выплат"));flow.Controls.Add(cpayWallet);
         flow.Controls.Add(Info("TRAI — получатель выплат"));flow.Controls.Add(traiWallet);
         flow.Controls.Add(Info("DLR — публичный адрес или ting:pay URI (production 15d6549c)"));flow.Controls.Add(dlrWallet);
-        flow.Controls.Add(Info("DLR — необязательная настройка GPU (RTX 3060: 60–170 Вт; другие GPU: 60–110 Вт). Если текущий лимит допустим, просто нажми ПУСК DLR. Для снижения нагрева попробуй 140–150 Вт, если драйвер поддерживает настройку."));flow.Controls.Add(dlrGpuLimit);ThemeButton(dlrApplyPower);dlrApplyPower.Click+=async(_,_)=>await ApplyDalerPower();flow.Controls.Add(dlrApplyPower);
+        flow.Controls.Add(Info("DLR — необязательная настройка GPU (RTX 3060: 60–170 Вт; другие GPU: 60–110 Вт). AUTO: начальный лимит до 150 Вт, при нагреве снижение до 100 Вт; если драйвер не позволяет, автоматические паузы охлаждения. СТОП отменяет возобновление."));flow.Controls.Add(dlrGpuLimit);ThemeButton(dlrApplyPower);dlrApplyPower.Click+=async(_,_)=>await ApplyDalerPower();flow.Controls.Add(dlrApplyPower);
         flow.Controls.Add(Info("DLR — максимальная нагрузка CPU процесса, % (без датчика не выше 50%)"));flow.Controls.Add(dlrCpuCap);flow.Controls.Add(dlrDetails);
         flow.Controls.Add(Info("BOUND — публичный адрес (запуск пока заблокирован)"));flow.Controls.Add(boundWallet);
         flow.Controls.Add(Info("XMZ — публичный адрес (запуск пока заблокирован)"));flow.Controls.Add(xmzWallet);
         foreach(var resource in new[]{("Ting: кошелёк","https://wallet.ting-project.com/"),("DLR: пул",DalerEngine.PoolPage),("DLR: исходный код майнера","https://github.com/gacanga/crypto-connection-miner"),("BOUND: нода и майнер","https://github.com/Sonic-Bound/Bound/releases"),("XMZ: официальный сайт","https://monzero.org/"),("XMZ: пул","https://pool.monzero.org/")}){var b=new Button{Text=resource.Item1,AutoSize=true};ThemeButton(b);b.Click+=(_,_)=>Open(resource.Item2);flow.Controls.Add(b);}
         var copy=new Button{Text="Копировать адрес выбранной монеты"};ThemeButton(copy);copy.Click+=(_,_)=>{try{if(SelectedCoin==3){using var setup=new CmfdSetup();setup.ShowDialog(this);return;}if(string.IsNullOrWhiteSpace(SelectedAddress())){MessageBox.Show(this,"Адрес не задан.");return;}Clipboard.SetText(SelectedAddress());MessageBox.Show(this,"Адрес скопирован.");}catch{MessageBox.Show(this,"Скопируй адрес вручную.");}};
         var calc=new Button{Text="Калькулятор доходности"};ThemeButton(calc);calc.Click+=(_,_)=>Open("https://qubic-hypersearch.hatchable.site/multi.html#calculator");
-        var cmfd=new Button{Text="CMFD — кошелёк и настройка",AutoSize=true};ThemeButton(cmfd);cmfd.Click+=(_,_)=>{if(busy||miner!=null){MessageBox.Show(this,"Сначала нажми СТОП.");return;}using var setup=new CmfdSetup();setup.ShowDialog(this);};
+        var cmfd=new Button{Text="CMFD — кошелёк и настройка",AutoSize=true};ThemeButton(cmfd);cmfd.Click+=(_,_)=>{if(busy||miner!=null||dalerCooling){MessageBox.Show(this,"Сначала нажми СТОП.");return;}using var setup=new CmfdSetup();setup.ShowDialog(this);};
         flow.Controls.Add(copy);flow.Controls.Add(calc);flow.Controls.Add(cmfd);page.Controls.Add(flow);
     }
 }

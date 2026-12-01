@@ -67,8 +67,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'qtc-v0.1.26'
+          $tag = 'qtc-v0.1.27'
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists; bump version before publishing' }
-          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.26 (experimental)" --notes "DLR RTX 3060 balanced thermal profile: start <=65 C, warning 78 C, stop >=82 C. Stock 170 W, observed 180 W cutoff. CPU and telemetry protection unchanged. Real DLR shares confirmed on 0.1.25; 0.1.26 stability not yet hardware tested." --prerelease --latest=false
+          gh release create $tag dist/HyperSearchQuantus-Setup.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "HyperSearch Quantus 0.1.27 (experimental)" --notes "DLR RTX 3060 AUTO: initial 150 W, thermal stepdown, visible cooling pause and validated session resume; hard stop 82 C and STOP/close cancel. No automatic elevation or power increase. Hardware stability untested." --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
