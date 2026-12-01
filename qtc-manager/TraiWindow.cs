@@ -101,7 +101,18 @@ internal sealed partial class Manager
             var selectedMode=traiMode.SelectedIndex switch{1=>"gpu",2=>"hybrid",_=>"cpu"};
             var g=await ReadGpu();ShowGpu(g);var cpu=await RefreshCpu();if(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))throw new InvalidOperationException("CPU слишком горячий: старт только при ≤75 °C.");
             traiCpuRequired=cpu.HasValue;
-            if(!Program.Safe(g,true))throw new InvalidOperationException("Старт запрещён: NVIDIA GPU ≤60 °C, лимит ≤110 Вт, мощность ≤125 Вт, драйвер 580+.");
+            if(g.Limit>110 && Program.Safe(g with {Limit=110},true)){
+                if(MessageBox.Show(this,$"Лимит GPU сейчас {g.Limit:0.0} Вт. Установить 110 Вт через NVIDIA? Windows может запросить права администратора. Настройка действует до сброса драйвера или перезагрузки.","Настройка мощности TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                var p1=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
+                var p2=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"NVIDIA Corporation","NVSMI","nvidia-smi.exe");
+                var tool=File.Exists(p1)?p1:File.Exists(p2)?p2:throw new IOException("nvidia-smi не найден.");
+                using var adjust=Process.Start(new ProcessStartInfo(tool,"-pl 110"){UseShellExecute=true,Verb="runas"})??throw new IOException("Не удалось запустить настройку NVIDIA.");
+                using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await adjust.WaitForExitAsync(deadline.Token);
+                if(adjust.ExitCode!=0)throw new IOException("NVIDIA не приняла лимит 110 Вт. Проверь поддержку Power Limit в драйвере.");
+                g=await ReadGpu();ShowGpu(g);
+            }
+            if(!Program.Safe(g,true))throw new InvalidOperationException($"Старт запрещён. GPU: {g.Temp:0.0} °C (до 60), мощность {g.Watts:0.0} Вт (до 125), лимит {g.Limit:0.0} Вт (до 110), драйвер {g.Driver} (от 580).");
             if(MessageBox.Show(this,"Открыть TRAI в режиме "+selectedMode.ToUpperInvariant()+" (WebGPU/WASM, не нативный CUDA)?\n\nПолучатель: "+address+"\nПроверь адрес внутри майнера перед Start. Закрой другие майнеры. Подтверди разрешение владельца устройства. Электричество оплачивает владелец, доход не гарантирован. Защита NVIDIA активна. Если датчик CPU доступен, стоп при ≥85 °C или его потере. Без датчика CPU: ограничение CPU всего сеанса до 50% ; таймера нет, температура CPU неизвестна. Не оставляй CPU под длительной нагрузкой без проверки охлаждения. Для HYBRID вручную запусти CPU слева, GPU справа; не запускай два GPU-майнера.\nСТОП в HyperSearch закрывает весь этот сеанс.","Подтверждение TRAI",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             g=await ReadGpu();var measuredAt=DateTimeOffset.UtcNow;ShowGpu(g);cpu=await RefreshCpu();if(!Program.Safe(g,true)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,true))||(traiCpuRequired&&!cpu.HasValue))throw new IOException("Условия безопасного старта изменились.");
             traiCpuRequired=cpu.HasValue;
