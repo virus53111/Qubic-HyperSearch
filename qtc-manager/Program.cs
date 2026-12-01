@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    internal const string Version = "0.1.25";
+    internal const string Version = "0.1.26";
     internal const string EngineUrl = "https://quantusminer.com/downloads/qpow-cuda-windows-x86_64.exe";
     // Public payout address supplied by the campaign owner specifically for distribution.
     // Public receiving address explicitly provided by campaign owner; editable before launch.
@@ -321,7 +321,7 @@ internal sealed partial class Manager : Form
             var measuredAt=DateTimeOffset.UtcNow;
             if(miner!=current||IsDisposed)return;ShowGpu(g);
             if(!(activeCoin=="DLR"?DalerEngine.SafeGpu(g,false):Program.Safe(g,false))){StopMining($"Защитная остановка GPU: {g.Temp:0.0} °C, {g.Watts:0.0} Вт, лимит {g.Limit:0.0} Вт, драйвер {g.Driver}.");return;}
-            if(activeCoin=="DLR"){stage="датчик CPU DLR";var cpu=await CpuMonitor.ReadAsync();if(miner!=current||IsDisposed)return;if((dalerCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))){StopMining("DLR: перегрев CPU или потерян датчик.");return;}}
+            if(activeCoin=="DLR"){UpdateDalerThermal(g);stage="датчик CPU DLR";var cpu=await CpuMonitor.ReadAsync();if(miner!=current||IsDisposed)return;if((dalerCpuRequired&&!cpu.HasValue)||(cpu.HasValue&&!CpuMonitor.Safe(cpu,false))){StopMining("DLR: перегрев CPU или потерян датчик.");return;}}
             if(activeCoin=="TRAI"){
                 traiLastGpuAt=measuredAt;stage="датчик CPU";
                 var cpu=await RefreshCpu();if(miner!=current||IsDisposed)return;
