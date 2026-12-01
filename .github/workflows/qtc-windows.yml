@@ -17,11 +17,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d
-        with:
-          cuda: '12.9.1'
-          method: 'network'
-          sub-packages: '["nvcc","cudart","visual_studio_integration","cccl"]'
+      - name: Extract verified NVIDIA CUDA 12.9.1 compiler redistributables
+        shell: pwsh
+        run: ./qtc-manager/install-cuda-build-tools.ps1
       - name: Build DLR Smooth from pinned GPL source
         shell: pwsh
         run: ./qtc-manager/build-dlr-paced.ps1
